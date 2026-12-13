@@ -232,7 +232,11 @@ class BuildOpenCore:
                     if not arg.startswith("-lilu")
                     and not arg.startswith("-spoofvmm")
                     and arg not in ["dart=0", "-revbeta", "-ibtcompatbeta", "AMFIPass=0x1",
-                                    "-disable_sidecar_mac", "-disable_media_analysis"]
+                                    "-amfipassbeta", "-disable_sidecar_mac", "-disable_media_analysis",
+                                    "nvme_shutdown_timestamp=0", "rddelay=10",
+                                    "-disable_ext_panics", "forceRenderStandby=0",
+                                    "TSC_sync_margin=0", "acm_panic_on_sep_response_timeout=0",
+                                    "-oas_skip_attestation", "ipc_control_port_options=0"]
                     and not arg.startswith(("revpatch=", "revblock="))
                 ])
 
