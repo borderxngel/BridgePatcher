@@ -140,13 +140,13 @@ jobs:
               intro = `With this PR (at ${short}), every checked build's boot-args fit.`;
               introDe = `Mit diesem PR (bei ${short}) passen die boot-args aller geprüften Builds.`;
             } else if (newNotes.length) {
-              headline = `### ℹ️ Boot-args check OK - one note, which you can probably ignore`;
-              intro = `Every checked build's boot-args fit (checked at ${short}). But with this PR, ${newNotes.length} more build(s) have boot-args longer than ${panicLen} characters. ` +
-                `**That is not a problem by itself:** the kernel gets all of them. Only the panic screen prints the first ${panicLen}, so panic photos show the boot-args cut off ` +
-                `(e.g. \`-oas_skip_attestation\` as \`-oas\`), which is easy to mistake for a real truncation. If nothing else is wrong, you can ignore this note.`;
-              introDe = `Die boot-args aller geprüften Builds passen (geprüft bei ${short}). Mit diesem PR haben aber ${newNotes.length} weitere Build(s) boot-args mit mehr als ${panicLen} Zeichen. ` +
-                `**Das ist für sich kein Problem:** Der Kernel bekommt alle; nur der Panic-Bildschirm zeigt die ersten ${panicLen}, daher wirken sie auf Panic-Fotos abgeschnitten. ` +
-                `Wenn sonst nichts falsch ist, kann dieser Hinweis ignoriert werden.`;
+              headline = `### ℹ️ Boot-args check OK - panic-screen display note`;
+              intro = `Every checked build's boot-args fit (checked at ${short}). With this PR, ${newNotes.length} more build(s) exceed ${panicLen} characters. ` +
+                `**Not a boot bug:** the kernel still receives the full string (up to ${limit} characters), and \`sysctl -n kern.bootargs\` shows all of it. ` +
+                `Only the x86_64 panic report prints the first ${panicLen} characters, which cuts off trailing diagnostic flags in panic photos and crash logs.`;
+              introDe = `Die boot-args aller geprüften Builds passen (geprüft bei ${short}). Mit diesem PR überschreiten ${newNotes.length} weitere Build(s) ${panicLen} Zeichen. ` +
+                `**Kein Boot-Fehler:** Der Kernel erhält alle boot-args (bis zu ${limit} Zeichen); nur der Panic-Bericht druckt die ersten ${panicLen}, ` +
+                `sodass nachfolgende Diagnose-Flags auf Panic-Fotos und in Panic-Logs abgeschnitten werden.`;
             } else {
               headline = `### ✅ Boot-args check OK`;
               intro = `Every checked build's boot-args fit (checked at ${short}). Thanks!`;
@@ -159,12 +159,12 @@ jobs:
             if (fixed.length) body += `\n\n<details><summary>🎉 Fixed by this PR (${fixed.length})</summary>\n\n${rows(fixed)}\n</details>`;
             if (errors.length) body += `\n\n<details><summary>${errors.length} EFI build(s) failed, so their boot-args weren't checked</summary>\n\n| Build | Error |\n|---|---|\n` +
               errors.slice(0, MAX).map(e => `| <code>${esc(e.subject)}</code> | ${esc(e.message)} |`).join('\n') + `\n</details>`;
-            // Notes never fail the check and never create a comment on their own
-            if (notes.length) body += `\n\n<details><summary>ℹ️ Note: ${notes.length} build(s) have boot-args longer than ${panicLen} characters - not a problem</summary>\n\n` +
-              `The kernel gets all of them. Only the panic report prints the first ${panicLen} characters, so panic screens and photos show the boot-args cut off. ` +
-              `That isn't a real truncation: \`sysctl -n kern.bootargs\` on the booted Mac shows the full string. If nothing else is wrong, this can be ignored.\n\n` +
-              `Der Kernel bekommt alle; nur der Panic-Bericht zeigt die ersten ${panicLen} Zeichen, daher wirken sie auf Panic-Fotos abgeschnitten.\n\n` +
-              `| Build | Problem |\n|---|---|\n` +
+            // Notes never fail the check (a comment is only posted if this PR adds new ones or already has one)
+            if (notes.length) body += `\n\n<details><summary>ℹ️ Note: ${notes.length} build(s) exceed the ${panicLen}-character panic-screen display limit (not a boot bug)</summary>\n\n` +
+              `The kernel still receives all boot-args; only the panic report prints the first ${panicLen} characters, so trailing diagnostic flags won't appear in panic photos or crash logs. ` +
+              `\`sysctl -n kern.bootargs\` on the booted Mac shows the full string.\n\n` +
+              `Der Kernel erhält alle boot-args; nur der Panic-Bericht zeigt die ersten ${panicLen} Zeichen, sodass nachfolgende Diagnose-Flags auf Panic-Fotos abgeschnitten wirken.\n\n` +
+              `| Build | Note |\n|---|---|\n` +
               notes.slice(0, MAX).map(n => `| <code>${esc(n.subject)}</code> | ${esc(n.message)} |`).join('\n') +
               (notes.length > MAX ? `\n\n…and ${notes.length - MAX} more - see the [workflow run](${run.html_url}).` : '') + `\n</details>`;
             body += `\n\n<details><summary>Deutsch</summary>\n\n${introDe}\n\nDieser Kommentar aktualisiert sich bei jedem Push automatisch.\n</details>`;
