@@ -188,7 +188,7 @@ reword them freely.
 * [laobamac](https://github.com/laobamac)
     * [SimpleHDA](https://github.com/laobamac/SimpleHDA), which restores audio on macOS 26 Tahoe for the iMac19,1 and iMac19,2 without root patching (downloaded from laobamac's releases while building OpenCore, not bundled)
 * [cook0001](https://github.com/cook0001)
-    * work on the GUI: clarify T1 Touch ID status and OpenCore Extras path on macOS Tahoe
+    * work on the GUI: clarify T1 Touch ID status and OpenCore Extras path on macOS Tahoe; T2: add GUI workflow for SSV-safe Wi-Fi firmware staging
     * work on root patching: fix Legacy Audio AppleALC detection and Tahoe Modern Audio conflict; fix WhateverGreen kext check in patchset detection
     * work on bug fixes and improvements to the patcher
     * work on the OpenCore EFI builder and config: fix T2 PlatformInfo defaults and CustomSMBIOSGuid sync; fix ARV root mount panic (81) on dropped T2 Macs booting Tahoe; work around broken AppleImage4 hooks in T2TahoeFixup 1.0.26
