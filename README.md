@@ -1,4 +1,8 @@
 <div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="payloads/Resources/AppIcons/OC-Patcher-Dark.png">
+    <img src="payloads/Resources/AppIcons/OC-Patcher.png" alt="BridgePatcher logo" width="160">
+  </picture>
   <h1>BridgePatcher</h1>
   <p><b>Developed & Maintained by <a href="https://github.com/albert-steinhof">albert-steinhof (Albert Steinhof)</a> in the <a href="https://github.com/bridgepatcher">bridgepatcher</a> organization, with community contributions</b></p>
   <p><i>Restoring full graphics acceleration, Broadcom Wi-Fi, audio routing, and also T1/T2 security chip on macOS 26 Tahoe & macOS 15 Sequoia</i></p>
@@ -57,21 +61,19 @@ Security researchers can report vulnerabilities in the app via GitHub Security a
 >
 > > **⚠️ Sequoia on the MacBook Air 2018 and 2019 is currently not supported** Even on the 2018 and 2019 MacBook Airs, only Tahoe is supported.
 
-> **⚠️ EXPERIMENTAL** — Adds **macOS 15 Sequoia and macOS 26 Tahoe support for all unsupported Macs**. T2 Macs as of now are unsupported by the official OpenCore Legacy Patcher from Dortania. Use it at your own risk. It's still in alpha stage, so I highly recommend to backup all your data. This is experimental alpha software.
+> **⚠️ EXPERIMENTAL** — Adds **macOS 15 Sequoia and macOS 26 Tahoe support for all unsupported Macs**. T2 Macs as of now are unsupported by the official OpenCore Legacy Patcher from Dortania. Use it at your own risk. It's still in beta stage, so I highly recommend to backup all your data. This is experimental beta software.
 
 ## T2 Mac Support
 
 > **💡 Recommended Download**: Always download pre-compiled releases directly from [Releases](https://github.com/bridgepatcher/BridgePatcher/releases) for maximum stability, bundled payloads, and proper packaging.
 
-> **🚧 Not ready for general use**
-
 > **Progress:**
-
-- [X] Installer boots - currently iMac Pro 2017 still hangs when trying to reach the installer
+- [] In place upgrades - doesn't work yet
+- [X] Installer boots
 - [X] Internal hard drive mounts properly on T2 Macs
 - [X] ability to reach the desktop
 - [X] Post install
-- [ ] GPU accelaration/WiFi - everything works except WiFi on 2018-2019 MacBook Airs
+- [] GPU accelaration/WiFi - on most unsupported T2 Macs it works, but on some of them it doesn't
 
 Our goal of this project is to add support for T2 Macs so unsupported T2 Macs can boot into Tahoe. This project does run also on non-T2 Macs and we're committing to improve macOS 26 Tahoe compatability even on non-T2 Macs.
 
@@ -190,6 +192,7 @@ reword them freely.
     * work on kexts: AppleALC, T2TahoeFixup
 * [herb2k](https://github.com/herb2k)
     * [Class C handle/selector research and fix analysis](https://github.com/herb2k/DASDBypass) for `AppleKeyStore-Tahoe` on macOS 26 Tahoe
+    * work on kexts: AppleALC, T2TahoeFixup, T2WLANInjector, T2WLANHashstore
     * work on model detection and hardware data
     * work on macOS installer handling
 <!-- credit-autofix: new contributors are added above this line -->
