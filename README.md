@@ -67,12 +67,12 @@ Security researchers can report vulnerabilities in the app via GitHub Security a
 
 > [!WARNING]
 > **Do not install the Safari 27.2 update on macOS Tahoe if your EFI still uses `BridgePatcher 4.0.0 beta 1` (`4.0.0.2001000`) or `4.0.0 beta 2` (`4.0.0.2002000`) with `T2TahoeFixup 1.1.8`.**
-> Safari 27.2 (`Safari27.2TahoeAuto.pkg`) stages a down-level Safari Cryptex that triggers a kernel panic (`BORD: 13` / `ignite() returned 80`) on the next reboot under `T2TahoeFixup 1.1.8` (and `1.1.7`). Pause automatic updates until you update `T2TahoeFixup.kext` to [`v1.1.9`](https://github.com/cook0001/T2TahoeFixup/releases/tag/v1.1.9) or rebuild OpenCore with a newer BridgePatcher release bundling `1.1.9`. If you already hit this panic, replacing `EFI/OC/Kexts/T2TahoeFixup.kext` with `v1.1.9` recovers the system without wiping.
+> Safari 27.2 (`Safari27.2TahoeAuto.pkg`) stages a down-level Safari Cryptex that triggers a kernel panic (`BORD: 13` / `ignite() returned 80`) on the next reboot under `T2TahoeFixup 1.1.8` (and `1.1.7`). Pause automatic updates until you update `T2TahoeFixup.kext` to [`v1.1.9`](https://github.com/cook0001/T2TahoeFixup/releases/tag/v1.1.9) or rebuild OpenCore with a newer BridgePatcher release bundling `1.1.9`. If you already hit this panic, replacing `EFI/OC/Kexts/T2TahoeFixup.kext` with `v1.1.9` recovers the system without wiping. If it happens that it already installed Safari 27.2 before updating BridgePatcher to a version that ships T2TahoeFixup v1.1.9, you should reset NVRAM immediately and also update BridgePatcher before ever booting Tahoe again.
 
 > **💡 Recommended Download**: Always download pre-compiled releases directly from [Releases](https://github.com/bridgepatcher/BridgePatcher/releases) for maximum stability, bundled payloads, and proper packaging.
 
 > **Progress:**
-- [ ] In place upgrades - doesn't work yet
+- [X] In place upgrades
 - [X] Installer boots
 - [X] Internal hard drive mounts properly on T2 Macs
 - [X] ability to reach the desktop
