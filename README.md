@@ -72,7 +72,7 @@ Security researchers can report vulnerabilities in the app via GitHub Security a
 > **💡 Recommended Download**: Always download pre-compiled releases directly from [Releases](https://github.com/bridgepatcher/BridgePatcher/releases) for maximum stability, bundled payloads, and proper packaging.
 
 > **Progress:**
-- [ ] In place upgrades - doesn't work yet
+- [X] In place upgrades
 - [X] Installer boots
 - [X] Internal hard drive mounts properly on T2 Macs
 - [X] ability to reach the desktop
