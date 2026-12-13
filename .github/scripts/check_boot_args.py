@@ -235,10 +235,10 @@ def write_summary(path: str, result: dict) -> None:
     if result.get("notes"):
         lines += ["", (f"<details><summary>ℹ️ Note: {len(result['notes'])} build(s) have boot-args longer than "
                        f"{PANIC_LOG_LENGTH} characters (doesn't fail the check)</summary>"), "",
-                  ("The kernel gets all of them. Only the panic report prints the first "
-                   f"{PANIC_LOG_LENGTH}, so panic screens and photos show the boot-args cut off. "
-                   "That isn't a real truncation: `sysctl -n kern.bootargs` on the booted Mac shows the full string. "
-                   "If nothing else is wrong, this can be ignored."),
+                  ("The kernel still receives all boot-args; only the panic report prints the first "
+                   f"{PANIC_LOG_LENGTH} characters, so panic screens and crash logs cut off trailing diagnostic flags. "
+                   "That isn't a real truncation (`sysctl -n kern.bootargs` on the booted Mac shows the full string), "
+                   f"though staying under {PANIC_LOG_LENGTH} characters keeps trailing flags visible in panic reports."),
                   "", "| Build | Length |", "|---|---|"]
         lines += [f"| `{n['subject']}` | {n['message'].split(' characters')[0].removeprefix('boot-args are ')} |"
                   for n in result["notes"][:200]]

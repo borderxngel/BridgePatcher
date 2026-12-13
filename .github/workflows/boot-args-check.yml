@@ -342,18 +342,18 @@ jobs:
 
             let body =
               `${MARKER}\n` +
-              `> [!NOTE]\n> **This is information, not a bug.** If nothing else is wrong, you can ignore it or close it - ` +
-              `it reopens on its own only if a build that was fine gets over the limit.\n\n` +
+              `> [!NOTE]\n> **Display-only limit, not a boot bug.** The kernel still receives every boot-arg, so this does not fail the check and can be closed if not needed ` +
+              `(it reopens automatically only if another build crosses the limit). Staying under ${panicLen} characters is still useful so trailing diagnostic flags stay visible in panic photos and crash logs.\n\n` +
               `Automatic note of the boot-args check on ${where}, [run](${runUrl}).\n\n` +
               `${notes.length} build(s) have boot-args longer than ${panicLen} characters. The kernel gets all of them ` +
               `(its buffer holds ${Number.isFinite(+result.limit) ? +result.limit : 1023}). Only the panic report copies them into a 256-byte buffer to print the ` +
-              `\`Boot args:\` line (\`panic_display_system_configuration()\` in xnu \`osfmk/i386/AT386/model_dep.c\`), so panic screens and photos show them cut off - ` +
-              `for example \`-oas_skip_attestation\` as \`-oas\`. That isn't a real truncation: \`sysctl -n kern.bootargs\` on the booted Mac shows the full string. ` +
-              `Real problems (boot-args that don't fit) are reported in a separate issue and fail the check.\n\n` +
+              `\`Boot args:\` line (\`panic_display_system_configuration()\` in xnu \`osfmk/i386/AT386/model_dep.c\`), so panic screens and crash logs cut off any trailing flags past byte ${panicLen} mid-word. ` +
+              `That isn't a real truncation: \`sysctl -n kern.bootargs\` on the booted Mac shows the full string. ` +
+              `Real problems (boot-args that don't fit the kernel buffer) are reported in a separate issue and fail the check.\n\n` +
               `<details><summary>Deutsch</summary>\n\n` +
-              `**Das ist ein Hinweis, kein Fehler.** Wenn sonst nichts falsch ist, kann er ignoriert oder geschlossen werden.\n\n` +
+              `**Nur ein Anzeige-Limit, kein Boot-Fehler.** Der Kernel bekommt alle boot-args; dieser Hinweis lässt den Check nicht fehlschlagen und kann geschlossen werden.\n\n` +
               `${notes.length} Build(s) haben boot-args mit mehr als ${panicLen} Zeichen. Der Kernel bekommt alle; nur der Panic-Bericht druckt die ersten ${panicLen}, ` +
-              `daher wirken sie auf Panic-Fotos abgeschnitten (z. B. \`-oas_skip_attestation\` als \`-oas\`). \`sysctl -n kern.bootargs\` zeigt den vollständigen Text.\n` +
+              `sodass nachfolgende Diagnose-Flags hinter Zeichen ${panicLen} auf Panic-Fotos und in Panic-Logs abgeschnitten werden. \`sysctl -n kern.bootargs\` zeigt den vollständigen Text.\n` +
               `</details>\n\n` +
               `| Build | Note |\n|---|---|\n` +
               notes.slice(0, MAX).map(n => `| \`${esc(n.subject)}\` | ${esc(n.message)} |`).join('\n') +
@@ -373,7 +373,7 @@ jobs:
               if (added.length) {
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, title: TITLE, body, state: 'open' });
                 await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body:
-                  `ℹ️ ${added.length} more build(s) now have boot-args longer than ${panicLen} characters (${short}, [run](${runUrl})). Still not a bug by itself - ignore it if nothing else is wrong.` });
+                  `ℹ️ ${added.length} more build(s) now have boot-args longer than ${panicLen} characters (${short}, [run](${runUrl})). Display-only limit (the kernel still receives all boot-args), though trailing flags past ${panicLen} characters won't appear in panic photos or logs.` });
               } else {
                 await github.rest.issues.update({ owner, repo, issue_number: existing.number, body });
               }
