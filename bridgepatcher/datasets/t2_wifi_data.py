@@ -29,7 +29,9 @@ T2_DROPPED_WIFI_CHIP_DEVICE_IDS: dict[str, int] = {
     "BCM4377b": 0x4488,
 }
 
-# Maps firmware_subdir -> {filename: (sha256_hex, size_bytes)}
+# Maps firmware_subdir -> {filename: (sha256_hex, size_bytes)} for the baseline
+# verified manifest (macOS 12 Monterey 9.30.464.0.32.5.67). Kept alongside
+# T2_WIFI_VERIFIED_MANIFEST_REVISIONS for backward compatibility.
 T2_WIFI_VERIFIED_MANIFESTS: dict[str, dict[str, tuple[str, int]]] = {
     "C-4355__s-C1": {
         "P-hawaii-ID_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
@@ -67,5 +69,88 @@ T2_WIFI_VERIFIED_MANIFESTS: dict[str, dict[str, tuple[str, int]]] = {
         "hawaii.clmb": ("a0c2064e73343e0ce163899fd830a93675882ed7b6aad1685dfd522fae47b33c", 14241),
         "hawaii.trx": ("da0c4591cbbd9a3c2b5b442eb8411d127a0f12272e334e30e57e9555ddd62606", 727952),
         "hawaii.txcb": ("017fafaf3d046aff93dda1108e3e5f15901e8d9175bf9e429827d4d45acffc3c", 607),
+    },
+}
+
+# Multi-revision verified SHA-256 manifests per firmware_subdir.
+# Maps firmware_subdir -> {revision_label: {filename: (sha256_hex, size_bytes)}}.
+# Every entry must exist in T2WLANHashstore.kext (multi-set hashstore in T2TahoeFixup#11+).
+# Keep pure Python literals here so static AST checks can inspect this file safely.
+T2_WIFI_VERIFIED_MANIFEST_REVISIONS: dict[str, dict[str, dict[str, tuple[str, int]]]] = {
+    "C-4355__s-C1": {
+        "macOS 14 Sonoma (9.30.503.0.32.5.87)": {
+            "P-hawaii-ID_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-ID_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-ID_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-ID_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii-X0_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-X0_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-X0_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-X0_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii-X2_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-X2_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-X2_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-X2_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii-X3_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-X3_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-X3_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-X3_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "hawaii-ID.clmb": ("bff2235a753c9c17312ad63626786f164d6d9748b6aef6fd2c00b3b157e1ad8f", 14241),
+            "hawaii-ID.trx": ("396d62da84fb2eb01264165f2740913deca1289c4341f94afc300c978f749dee", 735337),
+            "hawaii-ID.txcb": ("9d2fd0125cd4eb6a73dbc0dfdf270dbd87618645511a682640c3845a1f41118a", 607),
+            "hawaii-X0.clmb": ("bff2235a753c9c17312ad63626786f164d6d9748b6aef6fd2c00b3b157e1ad8f", 14241),
+            "hawaii-X0.trx": ("396d62da84fb2eb01264165f2740913deca1289c4341f94afc300c978f749dee", 735337),
+            "hawaii-X0.txcb": ("9d2fd0125cd4eb6a73dbc0dfdf270dbd87618645511a682640c3845a1f41118a", 607),
+            "hawaii-X2.clmb": ("bff2235a753c9c17312ad63626786f164d6d9748b6aef6fd2c00b3b157e1ad8f", 14241),
+            "hawaii-X2.trx": ("396d62da84fb2eb01264165f2740913deca1289c4341f94afc300c978f749dee", 735337),
+            "hawaii-X2.txcb": ("9d2fd0125cd4eb6a73dbc0dfdf270dbd87618645511a682640c3845a1f41118a", 607),
+            "hawaii-X3.clmb": ("bff2235a753c9c17312ad63626786f164d6d9748b6aef6fd2c00b3b157e1ad8f", 14241),
+            "hawaii-X3.trx": ("396d62da84fb2eb01264165f2740913deca1289c4341f94afc300c978f749dee", 735337),
+            "hawaii-X3.txcb": ("9d2fd0125cd4eb6a73dbc0dfdf270dbd87618645511a682640c3845a1f41118a", 607),
+            "hawaii.clmb": ("bff2235a753c9c17312ad63626786f164d6d9748b6aef6fd2c00b3b157e1ad8f", 14241),
+            "hawaii.trx": ("396d62da84fb2eb01264165f2740913deca1289c4341f94afc300c978f749dee", 735337),
+            "hawaii.txcb": ("9d2fd0125cd4eb6a73dbc0dfdf270dbd87618645511a682640c3845a1f41118a", 607),
+        },
+        "macOS 12 Monterey (9.30.464.0.32.5.67)": {
+            "P-hawaii-ID_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-ID_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-ID_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-ID_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii-X0_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-X0_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-X0_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-X0_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii-X2_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-X2_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-X2_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-X2_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii-X3_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii-X3_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii-X3_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii-X3_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "P-hawaii_M-YSBC_V-m__m-2.3.txt": ("de541e00d270f9281aae26e69b725726377a0a723ae6a2ad6f5fd5695ecf2bd9", 5151),
+            "P-hawaii_M-YSBC_V-m__m-2.5.txt": ("3534748e3002b261d9a762e6193151d6d6a96afe3a15e828740af609b5be250e", 5155),
+            "P-hawaii_M-YSBC_V-u__m-4.1.txt": ("58b46c15ff838c090ad368f7efd8c05b9987f512bed1593eae691fa115fe3d30", 5120),
+            "P-hawaii_M-YSBC_V-u__m-4.3.txt": ("45f9bc9979e3a56161a536a0bd93794ab7c145aef979669703f6a82f913923ae", 5120),
+            "hawaii-ID.clmb": ("a0c2064e73343e0ce163899fd830a93675882ed7b6aad1685dfd522fae47b33c", 14241),
+            "hawaii-ID.trx": ("da0c4591cbbd9a3c2b5b442eb8411d127a0f12272e334e30e57e9555ddd62606", 727952),
+            "hawaii-ID.txcb": ("017fafaf3d046aff93dda1108e3e5f15901e8d9175bf9e429827d4d45acffc3c", 607),
+            "hawaii-X0.clmb": ("a0c2064e73343e0ce163899fd830a93675882ed7b6aad1685dfd522fae47b33c", 14241),
+            "hawaii-X0.trx": ("da0c4591cbbd9a3c2b5b442eb8411d127a0f12272e334e30e57e9555ddd62606", 727952),
+            "hawaii-X0.txcb": ("017fafaf3d046aff93dda1108e3e5f15901e8d9175bf9e429827d4d45acffc3c", 607),
+            "hawaii-X2.clmb": ("a0c2064e73343e0ce163899fd830a93675882ed7b6aad1685dfd522fae47b33c", 14241),
+            "hawaii-X2.trx": ("da0c4591cbbd9a3c2b5b442eb8411d127a0f12272e334e30e57e9555ddd62606", 727952),
+            "hawaii-X2.txcb": ("017fafaf3d046aff93dda1108e3e5f15901e8d9175bf9e429827d4d45acffc3c", 607),
+            "hawaii-X3.clmb": ("a0c2064e73343e0ce163899fd830a93675882ed7b6aad1685dfd522fae47b33c", 14241),
+            "hawaii-X3.trx": ("da0c4591cbbd9a3c2b5b442eb8411d127a0f12272e334e30e57e9555ddd62606", 727952),
+            "hawaii-X3.txcb": ("017fafaf3d046aff93dda1108e3e5f15901e8d9175bf9e429827d4d45acffc3c", 607),
+            "hawaii.clmb": ("a0c2064e73343e0ce163899fd830a93675882ed7b6aad1685dfd522fae47b33c", 14241),
+            "hawaii.trx": ("da0c4591cbbd9a3c2b5b442eb8411d127a0f12272e334e30e57e9555ddd62606", 727952),
+            "hawaii.txcb": ("017fafaf3d046aff93dda1108e3e5f15901e8d9175bf9e429827d4d45acffc3c", 607),
+        },
     },
 }
