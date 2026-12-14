@@ -4,6 +4,10 @@
 This release:
 - now when building the patcher, you can now also save your login instead of logging into GitHub every single time you build the patcher
 - when building the patcher, now it is no longer necessary to hunt for dependencies - instead, the builder installs them automatically. And installing MacPorts is no longer needed.
+- no longer adds WhateverGreen.kext and the igfxonln=1 boot-arg on T2 Macs that keep their own SMBIOS. These Macs run macOS's own Intel and AMD graphics drivers natively, and WhateverGreen with igfxonln=1 made a second display connected through a Thunderbolt 3 dock freeze on the MacBook Pro 15" 2018 and 2019 (MacBookPro15,1). WhateverGreen is now only added on T2 Macs when OpenCore spoofs the SMBIOS on macOS 14 Sonoma or newer and agdpmod is needed (so not when AGDP-Override.kext is used), or when the T2 Installer Workaround needs -igfxvesa on a T2 Mac with only Intel graphics. BridgePatcher's T2 graphics check now catches both mistakes on all 16 T2 Macs. Fix by [cook0001](https://github.com/cook0001) ([#1037](https://github.com/bridgepatcher/BridgePatcher/issues/1037), [#1038](https://github.com/bridgepatcher/BridgePatcher/pull/1038))
+- fixes a bug where in the About menu the patcher's logo is not properly displayed and [!CAUTION] was displayed as plain text:
+<img width="1600" height="900" alt="Bildschirmfoto 2026-12-14 um 18 16 25" src="https://github.com/user-attachments/assets/11303ba3-d839-491b-92ec-4b76d317e2fb" />
+
 
 ## 4.0.0.2003000 - 4.0.0 beta 3
 > [!WARNING]
