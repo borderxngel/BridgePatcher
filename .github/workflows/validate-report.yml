@@ -2,6 +2,10 @@ name: Report validation result
 
 # Opens an issue when "CI - Validation" or "CI - Validation (External)" fails, keeps it
 # updated on every later run and closes it automatically once validation passes again.
+# The issue lists every problem found in the log and explains what it means for users and
+# where to fix it (.github/scripts/explain_validation.py), with the end of the log below.
+# A run that exits 0 but whose log shows an error (e.g. a crash during the root patch
+# checks that support/validation.py only logs) counts as failing here.
 #
 #   - Pull requests: one issue per PR ("Validation fails on pull request #N"). It is
 #     closed when a later push to the PR passes, or - on the next report of any run -
@@ -52,6 +56,22 @@ jobs:
           path: ${{ runner.temp }}/result
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
+
+      # The explainer comes from the default branch (workflow_run always runs there), never
+      # from the PR, so a PR can't change what is reported. Only .github/scripts is needed.
+      - name: Checkout the explainer (default branch)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+          path: trusted
+
+      # Reads the logs as text only; nothing from them is run.
+      - name: List and explain the problems
+        run: |
+          mkdir -p "$RUNNER_TEMP/result"
+          python3 -I trusted/.github/scripts/explain_validation.py "$RUNNER_TEMP/result" \
+            --json "$RUNNER_TEMP/explained.json" --markdown "$RUNNER_TEMP/explained.md"
 
       - name: Open, update or close the issue
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8.0.0
@@ -133,29 +153,19 @@ jobs:
               return;
             }
 
-            // --- Read the results (untrusted data) ---
-            const dir = `${process.env.RUNNER_TEMP}/result`;
-            const results = [];
-            if (fs.existsSync(dir)) {
-              for (const sub of fs.readdirSync(dir)) {
-                try {
-                  const r = JSON.parse(fs.readFileSync(path.join(dir, sub, 'result.json'), 'utf8'));
-                  results.push({
-                    arch: String(r.arch ?? sub).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20) || '?',
-                    passed: r.passed === true,
-                    exitCode: Number.isInteger(r.exit_code) ? r.exit_code : '?',
-                    log: Array.isArray(r.log_tail) ? r.log_tail.slice(-MAX_LINES).map(l => String(l)) : [],
-                  });
-                } catch { core.info(`No readable result in ${sub}`); }
-              }
-            }
-            const failed = results.filter(r => !r.passed);
-            // A run that failed without any failing result (timeout, setup error, no
-            // artifact) is still a failure.
-            const noResult = run.conclusion !== 'success' && failed.length === 0;
+            // --- Read the results (untrusted data, explained by explain_validation.py) ---
+            const tmp = process.env.RUNNER_TEMP;
+            let explained = { failing: false, archs: [] };
+            try { explained = JSON.parse(fs.readFileSync(`${tmp}/explained.json`, 'utf8')); } catch {}
+            let problems = '';
+            try { problems = fs.readFileSync(`${tmp}/explained.md`, 'utf8'); } catch {}
+            const archs = Array.isArray(explained.archs) ? explained.archs : [];
+            // A run that failed without any result (timeout, setup error, no artifact)
+            // is still a failure.
+            const noResult = run.conclusion !== 'success' && archs.length === 0;
             const issue = await findIssue(marker);
 
-            if (!failed.length && !noResult) {
+            if (!explained.failing && !noResult) {
               await closeIssue(issue,
                 `✅ Validation passes again on ${where} ([run](${run.html_url})). Closing.\n\n` +
                 `✅ Die Validierung besteht wieder auf ${where}. Wird geschlossen.`);
@@ -170,26 +180,42 @@ jobs:
               return `${f}text\n${text}\n${f}`;
             };
             const clean = lines => lines
-              .map(l => l.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(0, 300))
+              .map(l => String(l).replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/[\x00-\x08\x0b-\x1f\x7f]/g, '').slice(0, 300))
               .join('\n');
+            const logTail = arch => {
+              try {
+                const r = JSON.parse(fs.readFileSync(path.join(tmp, 'result', `validate-result-${arch}`, 'result.json'), 'utf8'));
+                return Array.isArray(r.log_tail) ? r.log_tail.slice(-MAX_LINES) : [];
+              } catch { return []; }
+            };
 
+            const status = a => a.passed
+              ? (a.findings.some(f => f.severity === 'error') ? '❌ problems found (exit code 0)' : '✅ passed')
+              : '❌ failed';
             let body = `${marker}\n` +
               (isRelease ? `> [!CAUTION]\n> **A release is affected.** Validation fails on the released commit.\n\n` : '') +
               `Automatic report: \`--validate\` fails on ${where} ([run](${run.html_url})). ` +
               `Updated on every run, closed automatically once validation passes` +
               (prNumber ? ' or the pull request is closed.' : '.') + `\n\n` +
               `<details><summary>Deutsch</summary>\n\n` +
-              `Automatischer Bericht: \`--validate\` schlägt auf ${where} fehl. Wird bei jedem Lauf aktualisiert und automatisch ` +
+              `Automatischer Bericht: \`--validate\` schlägt auf ${where} fehl. Unten steht jedes gefundene Problem mit ` +
+              `Erklärung, was es bedeutet und wo es zu beheben ist. Wird bei jedem Lauf aktualisiert und automatisch ` +
               `geschlossen, sobald die Validierung besteht` + (prNumber ? ' oder der Pull Request geschlossen wird.' : '.') +
               `\n</details>\n\n` +
-              `| Architecture | Result | Exit code |\n|---|---|---|\n` +
-              results.map(r => `| ${r.arch} | ${r.passed ? '✅ passed' : '❌ failed'} | ${r.exitCode} |`).join('\n') + `\n\n`;
+              (archs.length
+                ? `| Architecture | Result | Exit code | Problems |\n|---|---|---|---|\n` +
+                  archs.map(a => `| ${a.arch} | ${status(a)} | ${a.exit_code ?? '?'} | ${a.findings.filter(f => f.severity === 'error').length} |`).join('\n') + `\n\n`
+                : '');
             if (noResult) {
               body += `## ❌ No result\n\nThe run ended with \`${run.conclusion}\` before it could report a result ` +
-                      `(timeout, setup error or a crash). See the [run log](${run.html_url}).\n\n`;
+                      `(timeout, setup error or a crash before validation started). See the [run log](${run.html_url}).\n\n`;
             }
-            for (const r of failed) {
-              body += `## ❌ ${r.arch}: last ${r.log.length} log lines\n\n${fence(clean(r.log))}\n\n`;
+            body += problems + '\n';
+            for (const a of archs.filter(a => !a.passed || a.findings.length)) {
+              const tail = logTail(a.arch);
+              if (tail.length) {
+                body += `<details><summary>${a.arch}: last ${tail.length} log lines</summary>\n\n${fence(clean(tail))}\n\n</details>\n\n`;
+              }
             }
             if (body.length > 65000) body = body.slice(0, 64000) + `\n\n…truncated - see the [run log](${run.html_url}).`;
 

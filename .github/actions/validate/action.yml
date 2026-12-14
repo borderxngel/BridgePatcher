@@ -5,8 +5,9 @@ description: >-
   Universal-Binaries.dmg). Shared by validate.yml (bridgepatcher/BridgePatcher) and
   validate-external.yml (forks), so both run exactly the same steps.
   Expects the repository to be checked out already, with persist-credentials: false.
-  Uploads the result as the artifact validate-result-<arch> for validate-report.yml and
-  fails the job if the validation failed.
+  Lists and explains the problems in the run summary, uploads the result as the artifact
+  validate-result-<arch> for validate-report.yml and fails the job if validation failed or
+  the log shows an error.
 
 inputs:
   arch:
@@ -71,6 +72,26 @@ runs:
         PY
         exit 0
 
+    # Lists and explains the problems in the run summary, and catches errors the patcher
+    # only logs while still exiting 0 (e.g. a crash during the root patch checks).
+    # validate-report.yml runs the default branch's copy of the same script for the issue.
+    - name: Explain problems
+      id: explain
+      if: always()
+      shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
+      run: |
+        set -euo pipefail
+        dir="$RUNNER_TEMP/validate-explain"
+        mkdir -p "$dir"
+        ln -sfn "$RUNNER_TEMP/validate" "$dir/validate-result-$ARCH"
+        python3 -I .github/scripts/explain_validation.py "$dir" \
+          --json "$dir/explained.json" --markdown "$dir/explained.md"
+        cat "$dir/explained.md" >> "$GITHUB_STEP_SUMMARY"
+        failing=$(python3 -I -c 'import json, sys; print(str(json.load(open(sys.argv[1]))["failing"]).lower())' "$dir/explained.json")
+        echo "failing=$failing" >> "$GITHUB_OUTPUT"
+
     # The repo caps artifact retention at 1 day; validate-report.yml reads it right away.
     - name: Upload result
       if: always()
@@ -82,10 +103,10 @@ runs:
         if-no-files-found: ignore
 
     - name: Fail if validation failed
-      if: steps.validate.outputs.rc != '0'
+      if: steps.validate.outputs.rc != '0' || steps.explain.outputs.failing != 'false'
       shell: bash
       env:
         VALIDATE_RC: ${{ steps.validate.outputs.rc }}
       run: |
-        echo "::error::Validation failed (exit code $VALIDATE_RC) - see the log above"
+        echo "::error::Validation failed (exit code $VALIDATE_RC) - the problems and what they mean are in the run summary"
         exit 1
