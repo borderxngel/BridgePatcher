@@ -5,6 +5,7 @@ This release:
 - now when building the patcher, you can now also save your login instead of logging into GitHub every single time you build the patcher
 - when building the patcher, now it is no longer necessary to hunt for dependencies - instead, the builder installs them automatically. And installing MacPorts is no longer needed.
 
+## 4.0.0.2003000 - 4.0.0 beta 3
 > [!WARNING]
 > **If your EFI was built with BridgePatcher 4.0.0 pre-beta RC 1 to 4.0.0 beta 2 (4.0.0.2000100 to 4.0.0.2002000), don't install the Safari 27.2 update on macOS 26 Tahoe until you've rebuilt OpenCore with this release.**
 > T2TahoeFixup 1.1.7 and 1.1.8, which these versions use, mishandle the Safari Cryptex that Safari 27.2 (Safari27.2TahoeAuto.pkg) installs. The Mac then kernel panics on the next restart (`BORD: 13` / `ignite() returned 80` in the panic log). Pause automatic updates in System Settings until you've installed OpenCore from this release. If your Mac already panics, replace `EFI/OC/Kexts/T2TahoeFixup.kext` with [T2TahoeFixup 1.1.9](https://github.com/cook0001/T2TahoeFixup/releases/tag/v1.1.9) (for example from macOS Recovery or another Mac) to get it booting again without erasing anything.
