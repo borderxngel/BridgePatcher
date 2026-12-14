@@ -611,6 +611,60 @@ jobs:
             core.info(`Re-ran ${lines.length} of ${ids.length} run(s).`);
             if (lines.length) await core.summary.addRaw(['### Re-ran the runs cancelled for this release', '', ...lines].join('\n')).write();
 
+  # Once a release build gets through (built and uploaded, or skipped because the release
+  # already has its packages), the takedown reports opened for that release earlier
+  # (label release-build-failed, see takedown below) are closed with a comment.
+  close-failure-reports:
+    name: Close the release's failure reports
+    needs: [gate, check-assets, build, build-x64]
+    if: >-
+      always() && github.event_name == 'release' && needs.gate.result == 'success' &&
+      (needs.check-assets.outputs.complete == 'true' ||
+       needs.build.outputs.built == 'true' || needs.build-x64.result == 'success')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write   # comment on and close the reports
+    steps:
+      - name: Close open reports for this release
+        uses: actions/github-script@v8
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          SKIPPED: ${{ needs.check-assets.outputs.complete }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const LABEL = 'release-build-failed';
+            const tag = process.env.RELEASE_TAG;
+            const marker = `<!-- release-build-failed:${tag} -->`;
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const code = s => '`' + String(s).replace(/`/g, "'") + '`';
+
+            let open = [];
+            try {
+              open = (await github.paginate(github.rest.issues.listForRepo,
+                { owner, repo, state: 'open', labels: LABEL, per_page: 100 }))
+                .filter(i => !i.pull_request && (i.body || '').includes(marker));
+            } catch (e) { core.warning(`Couldn't list the failure reports: ${e.message}`); return; }
+            if (!open.length) { core.info(`No open failure report for ${tag}.`); return; }
+
+            const how = process.env.SKIPPED === 'true'
+              ? ['it already has all its packages, built from this tag', 'es hat bereits alle Pakete, gebaut aus diesem Tag']
+              : ['its packages were built and uploaded', 'seine Pakete wurden gebaut und hochgeladen'];
+            const body = [
+              `**English:** Release ${code(tag)} was published again and ${how[0]}, so this is fixed. Closing. Build run: ${runUrl}`,
+              '',
+              `**Deutsch:** Release ${code(tag)} wurde erneut veröffentlicht und ${how[1]}, damit ist das behoben. Wird geschlossen. Build-Lauf: ${runUrl}`,
+            ].join('\n');
+
+            for (const issue of open) {
+              try {
+                await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body });
+                await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'completed' });
+                core.info(`Closed #${issue.number}`);
+              } catch (e) { core.warning(`Couldn't close #${issue.number}: ${e.message}`); }
+            }
+
   # If a published release couldn't be built or its packages couldn't be uploaded, the
   # release would stay up as "Latest" without (all of) its packages, and users and the
   # updater would get nothing. So it is taken down: turned back into a draft, the same way
