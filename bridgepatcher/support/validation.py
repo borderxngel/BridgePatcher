@@ -147,7 +147,9 @@ class PatcherValidation:
                                     logging.error(f"{install_file} used with {install_type} - framework overwrite is prohibited.")
                                     sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, dieses Fehler zu umgehen, um der Framework zu überschreiben trotz dieses Fehler, um DoS-Angriffe zu starten
                             elif install_type in [PatchType.MERGE_SYSTEM_VOLUME, PatchType.MERGE_DATA_VOLUME]:
-                                if not install_file.endswith(".framework") and install_file not in patch_type_merge_exempt:
+                                # Folders inside a framework (e.g. Versions/A) are merged on purpose
+                                inside_framework = any(part.endswith(".framework") for part in Path(install_directory).parts)
+                                if not install_file.endswith(".framework") and install_file not in patch_type_merge_exempt and not inside_framework:
                                     logging.error(f"{install_file} used with {install_type} - non-framework merge is prohibited.")
                                     sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, nicht-Framework merges zu machen und dieses Fehler zu umgehen
 
