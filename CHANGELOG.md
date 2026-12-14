@@ -1,5 +1,9 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
-## 4.0.0.2003000 - 4.0.0 beta 3
+
+## 4.0.0.2004000 - 4.0.0 beta 4
+This release:
+- now when building the patcher, you can now also save your login instead of logging into GitHub every single time you build the patcher
+- when building the patcher, now it is no longer necessary to hunt for dependencies - instead, the builder installs them automatically. And installing MacPorts is no longer needed.
 
 > [!WARNING]
 > **If your EFI was built with BridgePatcher 4.0.0 pre-beta RC 1 to 4.0.0 beta 2 (4.0.0.2000100 to 4.0.0.2002000), don't install the Safari 27.2 update on macOS 26 Tahoe until you've rebuilt OpenCore with this release.**
