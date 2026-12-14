@@ -39,7 +39,9 @@ runs:
       env:
         ARCH: ${{ inputs.arch }}
       run: |
-        set -uo pipefail
+        # +e: the runner starts bash with -e, which would end the step at a failed
+        # validation before its exit code and result.json are recorded.
+        set +e -uo pipefail
         out="$RUNNER_TEMP/validate"
         mkdir -p "$out"
 

@@ -65,17 +65,21 @@ RULES = [
      ("A patch set in `sys_patch/patchsets` uses an install type the patcher doesn't know. Root patching would "
      "stop (or skip those files) on every Mac that gets this patch set."),
      "Use one of the `PatchType` values in `sys_patch/patchsets`."),
-    ("framework-overwrite", r"^(\S+) used with \S+ - framework overwrite is prohibited", ERROR,
+    ("framework-overwrite", r"^(.+?) used with .+? - framework overwrite is prohibited", ERROR,
      "A framework would be overwritten instead of merged",
      ("Overwriting a whole `.framework` replaces Apple's copy, including binaries and resources the patch doesn't "
      "carry. macOS then misses symbols it needs, which crashes apps and WindowServer or stops the Mac from "
      "finishing the boot after root patching."),
      "Install frameworks with `MERGE_SYSTEM_VOLUME` / `MERGE_DATA_VOLUME`, not an OVERWRITE type."),
-    ("non-framework-merge", r"^(\S+) used with \S+ - non-framework merge is prohibited", ERROR,
+    ("non-framework-merge", r"^(.+?) used with .+? - non-framework merge is prohibited", ERROR,
      "A file that isn't a framework would be merged",
-     ("Merging is only safe for `.framework` bundles. Anything else must be overwritten so no old copy is left "
-     "next to the patched one, otherwise macOS can load a mix of both."),
-     "Use an OVERWRITE type for this file, or add it to the merge exemptions only if it really is a plugin folder."),
+     ("Merging is meant for `.framework` bundles: anything else should be overwritten so no old copy is left "
+      "next to the patched one, otherwise macOS can load a mix of both. Exception: a folder inside a framework "
+      "(e.g. `Versions/A` under `OpenCL.framework/Versions`, as in Dortania's `nvidia_kepler.py`) is merged on "
+      "purpose - then the check in `support/validation.py` is wrong, not the patch set."),
+     ("If the entry is a folder inside a `.framework`, fix the check in `support/validation.py` (it only looks at "
+      "the entry's name, not its install directory). Otherwise use an OVERWRITE type for this file."),
+     ),
     ("missing-source", r"^Failed to find source file: (.+)", ERROR,
      "A root patch file is missing from Universal-Binaries.dmg",
      ("A patch set wants to install this file, but it isn't in the PatcherSupportPkg payload. Root patching "
