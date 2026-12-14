@@ -665,9 +665,6 @@ class BuildMiscellaneous:
                 sys.exit(3)
 
             # Allows booting macOS 26 Tahoe's installer via OpenCore on T2 Macs
-            self.config.setdefault('Kernel', {}).setdefault('Patch', [])
-            kernel_patches = self.config['Kernel']['Patch']
-
             # Keep IAS_ENV_SKIP_ATTESTATION NVRAM variable; -oas_skip_attestation was removed
             # from boot-args because Tahoe kernel/boot.efi/OSInstaller do not read it.
             try:
