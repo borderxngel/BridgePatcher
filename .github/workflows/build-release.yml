@@ -30,6 +30,100 @@ jobs:
       contents: read
       issues: read
 
+  # Release builds only: if the release already has every package this workflow uploads,
+  # built by this workflow for this tag from the commit the tag points to now, the build
+  # is skipped (no macOS runner needed) and the run goes straight on. Anything missing,
+  # stale (e.g. the tag was moved to a fixed commit) or unreadable means a normal build.
+  # GitHub also lists SHA256SUMS (sha256sums.yml) and the two source archives, which this
+  # workflow doesn't upload. Never fails: on any error it builds.
+  check-assets:
+    name: Check if the release already has its packages
+    if: github.event_name == 'release'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read       # read the release and its assets
+      attestations: read   # look up the build provenance of the packages
+    outputs:
+      complete: ${{ steps.check.outputs.complete }}
+    steps:
+      - name: Check the release's packages and their build provenance
+        id: check
+        uses: actions/github-script@v8
+        env:
+          RELEASE_ID: ${{ github.event.release.id }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const PACKAGES = ['AutoPkg-Assets.pkg', 'BridgePatcher.pkg', 'BridgePatcher-Uninstaller.pkg'];
+            const BUNDLE = 'BridgePatcher.pkg.sigstore.json';
+            const tag = process.env.RELEASE_TAG;
+            const want = {
+              workflow: '.github/workflows/build-release.yml',
+              repository: `${context.serverUrl}/${owner}/${repo}`.toLowerCase(),
+              ref: `refs/tags/${tag}`,
+              commit: context.sha,
+            };
+            core.setOutput('complete', 'false');
+
+            // The build provenance statement of a Sigstore bundle, if it's for this
+            // workflow, this tag and this commit; otherwise null.
+            function statement(bundle) {
+              try {
+                const st = JSON.parse(Buffer.from(bundle.dsseEnvelope.payload, 'base64').toString('utf8'));
+                const wf = st.predicate.buildDefinition.externalParameters.workflow;
+                const commits = (st.predicate.buildDefinition.resolvedDependencies || [])
+                  .map(d => d.digest && d.digest.gitCommit);
+                if (wf.path !== want.workflow || String(wf.repository).toLowerCase() !== want.repository
+                    || wf.ref !== want.ref || !commits.includes(want.commit)) return null;
+                return st;
+              } catch { return null; }
+            }
+            const covers = (st, name, digest) => st.subject.some(s => s.name === name && `sha256:${s.digest.sha256}` === digest);
+
+            try {
+              const assets = await github.paginate(github.rest.repos.listReleaseAssets,
+                { owner, repo, release_id: Number(process.env.RELEASE_ID), per_page: 100 });
+              const byName = new Map(assets.filter(a => a.state === 'uploaded').map(a => [a.name, a]));
+              const missing = [...PACKAGES, BUNDLE].filter(n => !byName.has(n));
+              if (missing.length) { core.info(`Not on the release yet: ${missing.join(', ')}. Building.`); return; }
+
+              // Each package must have an attestation stored with GitHub for its exact
+              // SHA-256, from this workflow, this tag and the commit the tag points to now.
+              for (const name of PACKAGES) {
+                const digest = byName.get(name).digest;
+                if (!/^sha256:[0-9a-f]{64}$/.test(digest || '')) { core.info(`No SHA-256 for ${name}. Building.`); return; }
+                let atts = [];
+                try {
+                  atts = (await github.request('GET /repos/{owner}/{repo}/attestations/{subject_digest}',
+                    { owner, repo, subject_digest: digest, per_page: 100 })).data.attestations || [];
+                } catch (e) { if (e.status !== 404) throw e; }
+                if (!atts.some(a => { const st = statement(a.bundle); return st && covers(st, name, digest); })) {
+                  core.info(`${name} wasn't built by this workflow from ${want.commit.slice(0, 7)} for ${tag}. Building.`);
+                  return;
+                }
+              }
+
+              // The bundle next to the installer is what the in-app updater checks, so it
+              // must be for these exact packages too.
+              const res = await github.request('GET /repos/{owner}/{repo}/releases/assets/{asset_id}',
+                { owner, repo, asset_id: byName.get(BUNDLE).id, headers: { accept: 'application/octet-stream' } });
+              const st = statement(JSON.parse(Buffer.from(res.data).toString('utf8')));
+              if (!st || !PACKAGES.every(n => covers(st, n, byName.get(n).digest))) {
+                core.info(`${BUNDLE} doesn't match the packages on the release. Building.`);
+                return;
+              }
+            } catch (e) {
+              core.warning(`Couldn't check the release's packages, building: ${e.message}`);
+              return;
+            }
+
+            core.setOutput('complete', 'true');
+            core.notice(`${tag} already has all packages, built from ${want.commit.slice(0, 7)} by this workflow. Skipping the build.`);
+            await core.summary.addRaw(`### Build skipped\n\n${tag} already has ${[...PACKAGES, BUNDLE].map(n => '`' + n + '`').join(', ')}, ` +
+              `built by this workflow for this tag from ${want.commit}.`).write();
+
   # Release builds only: make room on the macOS runners. Every nightly build of this
   # workflow that is still waiting or running is cancelled. If the other runs that use
   # macOS runners (any workflow, including this release's own checks) would also leave
@@ -38,7 +132,8 @@ jobs:
   # a run can't be looked at or cancelled, it's only logged.
   make-room:
     name: Make room on the macOS runners for the release
-    if: github.event_name == 'release'
+    needs: check-assets
+    if: github.event_name == 'release' && needs.check-assets.outputs.complete != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -136,9 +231,12 @@ jobs:
   # The committed .bridgepatcher-venv is universal2, so it runs on both architectures.
   build:
     name: Build BridgePatcher
-    # make-room is skipped for nightlies, so only the gate decides whether to build.
-    needs: [gate, make-room]
-    if: ${{ !cancelled() && needs.gate.result == 'success' }}
+    # check-assets and make-room are skipped for nightlies, so for them only the gate
+    # decides whether to build.
+    needs: [gate, check-assets, make-room]
+    if: >-
+      !cancelled() && needs.gate.result == 'success' &&
+      needs.check-assets.outputs.complete != 'true'
     runs-on: macos-15
     permissions: &build-permissions
       contents: write      # upload the packages to the release
@@ -457,12 +555,14 @@ jobs:
         run: echo "built=true" >> "$GITHUB_OUTPUT"
 
   # Fallback: same steps on the Intel (x64) runner of the same macOS version, only when the
-  # gate passed (no violations) and the arm64 build didn't get through.
+  # gate passed (no violations) and the arm64 build didn't get through (and wasn't skipped
+  # because the release already has its packages).
   build-x64:
     name: Build BridgePatcher (x64 fallback)
-    needs: [gate, build]
+    needs: [gate, check-assets, build]
     if: >-
       !cancelled() && needs.gate.result == 'success' &&
+      needs.check-assets.outputs.complete != 'true' &&
       needs.build.outputs.built != 'true'
     runs-on: macos-15-intel
     permissions: *build-permissions
@@ -521,11 +621,13 @@ jobs:
   # and publish the draft again - that starts a fresh build.
   takedown:
     name: Take down release if the build failed
-    needs: [gate, build, build-x64]
+    needs: [gate, check-assets, build, build-x64]
+    # A skipped build (the release already has its packages) isn't a failure.
     if: >-
       always() && github.event_name == 'release' &&
       (needs.gate.result != 'success' ||
-       (needs.build.outputs.built != 'true' && needs.build-x64.result != 'success'))
+       (needs.check-assets.outputs.complete != 'true' &&
+        needs.build.outputs.built != 'true' && needs.build-x64.result != 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
