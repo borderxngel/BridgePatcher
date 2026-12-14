@@ -5,6 +5,13 @@ description: >-
   Universal-Binaries.dmg). Shared by validate.yml (bridgepatcher/BridgePatcher) and
   validate-external.yml (forks), so both run exactly the same steps.
   Expects the repository to be checked out already, with persist-credentials: false.
+  Uploads the result as the artifact validate-result-<arch> for validate-report.yml and
+  fails the job if the validation failed.
+
+inputs:
+  arch:
+    description: Architecture label used in the artifact name and the report (arm64, x86_64).
+    required: true
 
 runs:
   using: composite
@@ -21,20 +28,64 @@ runs:
     # of `pip install -r requirements.txt`: no packages are downloaded during the run, so a
     # compromised or newly yanked PyPI release can't get into CI, and what is validated is
     # what gets shipped.
-    - name: Check the build environment
-      shell: bash
-      run: |
-        set -euo pipefail
-        if ! .bridgepatcher-venv/bin/python -c "" ; then
-          echo "::error::.bridgepatcher-venv can't start on this runner ($(uname -m))."
-          exit 1
-        fi
-        .bridgepatcher-venv/bin/python --version
-
     # stdin is /dev/null: the crash handler in BridgePatcher-GUI.command waits for ENTER,
     # which would otherwise keep a crashed run waiting until the job timeout.
+    # The step itself always succeeds so the result can be uploaded; "Fail if validation
+    # failed" below fails the job.
     - name: Validate
+      id: validate
       shell: bash
+      env:
+        ARCH: ${{ inputs.arch }}
       run: |
-        set -euo pipefail
-        .bridgepatcher-venv/bin/python BridgePatcher-GUI.command --validate < /dev/null
+        set -uo pipefail
+        out="$RUNNER_TEMP/validate"
+        mkdir -p "$out"
+
+        if .bridgepatcher-venv/bin/python -c "" ; then
+          .bridgepatcher-venv/bin/python BridgePatcher-GUI.command --validate < /dev/null 2>&1 \
+            | tee "$out/validate.log"
+          rc=${PIPESTATUS[0]}
+        else
+          echo "::error::.bridgepatcher-venv can't start on this runner ($(uname -m))." \
+            | tee "$out/validate.log"
+          rc=2
+        fi
+        echo "rc=$rc" >> "$GITHUB_OUTPUT"
+
+        # result.json is read by validate-report.yml. Built with json.dump, never by
+        # pasting the log into a string.
+        RC="$rc" OUT="$out" python3 -I - <<'PY'
+        import json, os
+        out = os.environ["OUT"]
+        with open(os.path.join(out, "validate.log"), encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+        rc = int(os.environ["RC"])
+        with open(os.path.join(out, "result.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "arch": os.environ["ARCH"],
+                "exit_code": rc,
+                "passed": rc == 0,
+                "log_tail": lines[-150:],
+            }, f)
+        PY
+        exit 0
+
+    # The repo caps artifact retention at 1 day; validate-report.yml reads it right away.
+    - name: Upload result
+      if: always()
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: validate-result-${{ inputs.arch }}
+        path: ${{ runner.temp }}/validate/
+        retention-days: 1
+        if-no-files-found: ignore
+
+    - name: Fail if validation failed
+      if: steps.validate.outputs.rc != '0'
+      shell: bash
+      env:
+        VALIDATE_RC: ${{ steps.validate.outputs.rc }}
+      run: |
+        echo "::error::Validation failed (exit code $VALIDATE_RC) - see the log above"
+        exit 1
