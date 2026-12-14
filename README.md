@@ -59,21 +59,25 @@ Security researchers can report vulnerabilities in the app via GitHub Security a
 
 > **⚠️ On T2 Macs only, this patcher disables SIP completely to be able to boot macOS properly** What is SIP? SIP, in short for System Integrity Protection, protects against attackers from tampering with core system files. However, on T2 Macs, SIP also causes thermal throttling and other issues when booting via OpenCorePkg, so it needs to be disabled.
 >
-> > **⚠️ Sequoia on the MacBook Air 2018 and 2019 is currently not supported** Even on the 2018 and 2019 MacBook Airs, only Tahoe is supported.
+> > **⚠️ Sequoia on the MacBook Air 2018 and 2019 is currently not supported** On the 2018 and 2019 MacBook Airs, only Tahoe is supported.
 
 > **⚠️ EXPERIMENTAL** — Adds **macOS 15 Sequoia and macOS 26 Tahoe support for all unsupported Macs**. T2 Macs as of now are unsupported by the official OpenCore Legacy Patcher from Dortania. Use it at your own risk. It's still in beta stage, so I highly recommend to backup all your data. This is experimental beta software.
 
 ## T2 Mac Support
 
+> [!WARNING]
+> **Do not install the Safari 27.2 update on macOS Tahoe if your EFI still uses `BridgePatcher 4.0.0 beta 1` (`4.0.0.2001000`) or `4.0.0 beta 2` (`4.0.0.2002000`) with `T2TahoeFixup 1.1.8`.**
+> Safari 27.2 (`Safari27.2TahoeAuto.pkg`) stages a down-level Safari Cryptex that triggers a kernel panic (`BORD: 13` / `ignite() returned 80`) on the next reboot under `T2TahoeFixup 1.1.8` (and `1.1.7`). Pause automatic updates until you update `T2TahoeFixup.kext` to [`v1.1.9`](https://github.com/cook0001/T2TahoeFixup/releases/tag/v1.1.9) or rebuild OpenCore with a newer BridgePatcher release bundling `1.1.9`. If you already hit this panic, replacing `EFI/OC/Kexts/T2TahoeFixup.kext` with `v1.1.9` recovers the system without wiping. If it happens that it already installed Safari 27.2 before updating BridgePatcher to a version that ships T2TahoeFixup v1.1.9, you should reset NVRAM immediately and also update BridgePatcher before ever booting Tahoe again.
+
 > **💡 Recommended Download**: Always download pre-compiled releases directly from [Releases](https://github.com/bridgepatcher/BridgePatcher/releases) for maximum stability, bundled payloads, and proper packaging.
 
 > **Progress:**
-- [] In place upgrades - doesn't work yet
+- [X] In place upgrades
 - [X] Installer boots
 - [X] Internal hard drive mounts properly on T2 Macs
 - [X] ability to reach the desktop
 - [X] Post install
-- [] GPU accelaration/WiFi - on most unsupported T2 Macs it works, but on some of them it doesn't
+- [ ] GPU acceleration/WiFi - on most unsupported T2 Macs it works, but on some of them it doesn't
 
 Our goal of this project is to add support for T2 Macs so unsupported T2 Macs can boot into Tahoe. This project does run also on non-T2 Macs and we're committing to improve macOS 26 Tahoe compatability even on non-T2 Macs.
 
@@ -93,7 +97,7 @@ Noteworthy features of BridgePatcher:
 
 ----------
 
-Note: Only clean-installs and upgrades are supported. Here's an exception: if you are already using patchers like OCLP-Mod or [OCLP-Plus](https://github.com/YBronst/OCLP-Plus) or the official [OpenCore Legacy Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) by Dortania, you can revert the root patches and upgrade to this patcher.
+Note: Only clean-installs and upgrades are supported. Except if you're already using patchers like OCLP-Mod, [OCLP-Plus](https://github.com/YBronst/OCLP-Plus) or the official [OpenCore Legacy Patcher](https://github.com/dortania/OpenCore-Legacy-Patcher) by Dortania, you can revert the root patches and upgrade to this patcher.
 
 * You can, however, reinstall macOS with this patcher and retain your original data
 
@@ -184,7 +188,7 @@ reword them freely.
 * [laobamac](https://github.com/laobamac)
     * [SimpleHDA](https://github.com/laobamac/SimpleHDA), which restores audio on macOS 26 Tahoe for the iMac19,1 and iMac19,2 without root patching (downloaded from laobamac's releases while building OpenCore, not bundled)
 * [cook0001](https://github.com/cook0001)
-    * work on the GUI: clarify T1 Touch ID status and OpenCore Extras path on macOS Tahoe
+    * work on the GUI: clarify T1 Touch ID status and OpenCore Extras path on macOS Tahoe; T2: add GUI workflow for SSV-safe Wi-Fi firmware staging
     * work on root patching: fix Legacy Audio AppleALC detection and Tahoe Modern Audio conflict; fix WhateverGreen kext check in patchset detection
     * work on bug fixes and improvements to the patcher
     * work on the OpenCore EFI builder and config: fix T2 PlatformInfo defaults and CustomSMBIOSGuid sync; fix ARV root mount panic (81) on dropped T2 Macs booting Tahoe; work around broken AppleImage4 hooks in T2TahoeFixup 1.0.26
