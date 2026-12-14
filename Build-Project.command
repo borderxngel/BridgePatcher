@@ -135,23 +135,17 @@ def _first_valid_prefix(prefixes: list) -> "Path | None":
     return None
 
 
-def _install_openssl3_macports() -> Path:
+def _install_macports_port(port: str, name: str, label: str) -> subprocess.CompletedProcess:
     """
-    Install MacPorts' openssl3 port
+    Install a MacPorts port. 'port' is the path of MacPorts' port tool, 'name' the port,
+    'label' what the admin password dialog says is being installed.
 
     MacPorts has to install as root. The order is:
     already root -> run directly; cached sudo credentials -> 'sudo -n'; otherwise ask for the
     admin password through a macOS authentication dialog. An interactive sudo password prompt
     is avoided on purpose: the rich Live spinner in the main thread would draw over it.
     """
-    port = _find_port()
-    if port is None:
-        rich.print("[red]Error: OpenSSL 3 not found and MacPorts is not installed.[/red]")
-        rich.print("[yellow]      Install MacPorts (https://www.macports.org/install.php), then run 'sudo port install openssl3'.[/yellow]")
-        sys.exit(3)
-
-    rich.print("[yellow]OpenSSL 3 not found, installing openssl3 via MacPorts...[/yellow]")
-    install = [port, "-N", "install", "openssl3"]
+    install = [port, "-N", "install", name]
 
     if os.geteuid() == 0:
         result = subprocess.run(install, capture_output=True, text=True)
@@ -161,10 +155,24 @@ def _install_openssl3_macports() -> Path:
             shell_command = " ".join(install)
             result = subprocess.run(
                 ["/usr/bin/osascript", "-e",
-                 f'do shell script "{shell_command}" with prompt "BridgePatcher needs to install OpenSSL 3 via MacPorts." with administrator privileges'],
+                 f'do shell script "{shell_command}" with prompt "BridgePatcher needs to install {label} via MacPorts." with administrator privileges'],
                 capture_output=True, text=True,
             )
+    return result
 
+
+def _install_openssl3_macports() -> Path:
+    """
+    Install MacPorts' openssl3 port
+    """
+    port = _find_port()
+    if port is None:
+        rich.print("[red]Error: OpenSSL 3 not found and MacPorts is not installed.[/red]")
+        rich.print("[yellow]      Install MacPorts (https://www.macports.org/install.php), then run 'sudo port install openssl3'.[/yellow]")
+        sys.exit(3)
+
+    rich.print("[yellow]OpenSSL 3 not found, installing openssl3 via MacPorts...[/yellow]")
+    result = _install_macports_port(port, "openssl3", "OpenSSL 3")
     if result.returncode != 0:
         _print_failed_install("port install openssl3", result)
         rich.print("[yellow]      Run 'sudo port install openssl3' manually, then build again.[/yellow]")
@@ -175,6 +183,32 @@ def _install_openssl3_macports() -> Path:
         rich.print("[red]Error: openssl3 was installed, but libssl.3.dylib/libcrypto.3.dylib were not found under /opt/local.[/red]")
         sys.exit(3)
     return prefix
+
+
+def ensure_github_cli() -> None:
+    """
+    Install the GitHub CLI (MacPorts port gh) when it is missing, so a local build that has to
+    sign in to GitHub can do it in the browser and keep the login like 'gh auth login' would.
+
+    Only for local builds on macOS with a terminal: GitHub Actions builds use the workflow's
+    GITHUB_TOKEN. A failed install doesn't stop the build; the sign-in then asks for a token instead.
+    """
+    if sys.platform != "darwin" or os.environ.get("GITHUB_ACTIONS") == "true" or sys.stdin.isatty() is False:
+        return
+    from ci_tooling.build_modules import github_login
+    if github_login.find_gh() is not None:
+        return
+    port = _find_port()
+    if port is None:
+        rich.print("[yellow]The GitHub CLI is not installed and MacPorts isn't either, so signing in to GitHub will ask for a token.[/yellow]")
+        return
+    rich.print("[yellow]GitHub CLI not found, installing gh via MacPorts...[/yellow]")
+    result = _install_macports_port(port, "gh", "the GitHub CLI")
+    if result.returncode != 0 or github_login.find_gh() is None:
+        _print_failed_install("port install gh", result)
+        rich.print("[yellow]      Signing in to GitHub will ask for a token instead.[/yellow]")
+        return
+    rich.print("[green]Installed the GitHub CLI[/green]")
 
 
 def ensure_openssl3(allow_install: bool = True) -> "Path | None":
@@ -665,6 +699,7 @@ if __name__ == '__main__':
     # Every build needs a GitHub login that GitHub accepts right now (see github_login.py).
     # Checked here, before the rich Live spinner starts, so the token prompt is not drawn over.
     if not any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+        ensure_github_cli()
         from ci_tooling.build_modules import github_login
         github_login.GitHubLogin().check()
 
