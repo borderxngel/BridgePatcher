@@ -142,22 +142,27 @@ class PatcherValidation:
                             except TypeError:
                                 pass
 
-                            if install_type in [PatchType.OVERWRITE_SYSTEM_VOLUME, PatchType.OVERWRITE_DATA_VOLUME]:
-                                if install_file.endswith(".framework"):
-                                    logging.error(f"{install_file} used with {install_type} - framework overwrite is prohibited.")
-                                    sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, dieses Fehler zu umgehen, um der Framework zu überschreiben trotz dieses Fehler, um DoS-Angriffe zu starten
-                            elif install_type in [PatchType.MERGE_SYSTEM_VOLUME, PatchType.MERGE_DATA_VOLUME]:
-                                # Folders inside a framework (e.g. Versions/A) are merged on purpose
-                                inside_framework = any(part.endswith(".framework") for part in Path(install_directory).parts)
-                                if not install_file.endswith(".framework") and install_file not in patch_type_merge_exempt and not inside_framework:
-                                    logging.error(f"{install_file} used with {install_type} - non-framework merge is prohibited.")
-                                    sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, nicht-Framework merges zu machen und dieses Fehler zu umgehen
-
                             # SECURITY: Use pathlib to resolve paths correctly
                             source_file = Path(self.constants.payload_local_binaries_root_path) / patchset[patch_core][install_type][install_directory][install_file] / install_directory.lstrip("/") / install_file
                             if not source_file.exists():
                                 logging.error(f"Failed to find source file: {source_file}")
                                 sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, dieses Fehler zu umgehen, um Kernel Panics auszulösen beziehungsweise DoS-Angriffe zu starten
+
+                            if install_type in [PatchType.OVERWRITE_SYSTEM_VOLUME, PatchType.OVERWRITE_DATA_VOLUME]:
+                                if install_file.endswith(".framework"):
+                                    logging.error(f"{install_file} used with {install_type} - framework overwrite is prohibited.")
+                                    sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, dieses Fehler zu umgehen, um der Framework zu überschreiben trotz dieses Fehler, um DoS-Angriffe zu starten
+                            elif install_type in [PatchType.MERGE_SYSTEM_VOLUME, PatchType.MERGE_DATA_VOLUME]:
+                                # A version folder of a framework (e.g. OpenCL.framework/Versions/A) may be merged too,
+                                # but only a real folder, never a single file or a symlink
+                                framework_version_folder = (
+                                    install_directory.rstrip("/").endswith(".framework/Versions")
+                                    and source_file.is_dir()
+                                    and not source_file.is_symlink()
+                                )
+                                if not install_file.endswith(".framework") and install_file not in patch_type_merge_exempt and not framework_version_folder:
+                                    logging.error(f"{install_file} used with {install_type} - non-framework merge is prohibited.")
+                                    sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, nicht-Framework merges zu machen und dieses Fehler zu umgehen
 
                             if self.verify_unused_files and str(source_file) not in self.active_patchset_files:
                                 self.active_patchset_files.append(str(source_file))
