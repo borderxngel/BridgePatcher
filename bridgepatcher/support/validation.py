@@ -160,7 +160,15 @@ class PatcherValidation:
                                     and source_file.is_dir()
                                     and not source_file.is_symlink()
                                 )
-                                if not install_file.endswith(".framework") and install_file not in patch_type_merge_exempt and not framework_version_folder:
+                                # A single regular file inside a framework version (e.g. libMTLCompilerRestore.dylib in
+                                # MTLCompiler.framework/Versions/3802/Libraries, as in Dortania's metal_3802.py) may be merged too:
+                                # rsync replaces a single file just like an overwrite, so no old copy is left next to it
+                                framework_single_file = (
+                                    ".framework/Versions/" in install_directory
+                                    and source_file.is_file()
+                                    and not source_file.is_symlink()
+                                )
+                                if not install_file.endswith(".framework") and install_file not in patch_type_merge_exempt and not framework_version_folder and not framework_single_file:
                                     logging.error(f"{install_file} used with {install_type} - non-framework merge is prohibited.")
                                     sys.exit(3) # <- behebt eine Sicherheitslücke, die erlaubt Angreifern, nicht-Framework merges zu machen und dieses Fehler zu umgehen
 
