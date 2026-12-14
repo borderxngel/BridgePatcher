@@ -89,11 +89,88 @@ import argparse
 import traceback
 import subprocess
 import threading
+import importlib.metadata
+
+
+# The build dependencies (requirements.txt) come with the committed .bridgepatcher-venv. Both
+# checks below run before the first of them is imported ('import rich'), with the standard
+# library only, so a Python without them gets them installed instead of failing.
+BUILD_DIR = os.path.dirname(os.path.realpath(__file__))
+BUILD_VENV_PYTHON = os.path.join(BUILD_DIR, ".bridgepatcher-venv", "bin", "python")
+REQUIREMENTS_FILE = os.path.join(BUILD_DIR, "requirements.txt")
+
+
+def _use_build_venv() -> None:
+    """
+    Started with another Python (e.g. 'python3 Build-Project.command', as the build guide
+    says), restart in .bridgepatcher-venv when it works: the venv the start script and the
+    release workflow use, with every build dependency already in it.
+    """
+    if sys.prefix != sys.base_prefix or not os.access(BUILD_VENV_PYTHON, os.X_OK):
+        return
+    if subprocess.run([BUILD_VENV_PYTHON, "-c", ""], capture_output=True, check=False).returncode != 0:
+        return
+    print("Restarting in the build environment (.bridgepatcher-venv)", flush=True)
+    os.execv(BUILD_VENV_PYTHON, [BUILD_VENV_PYTHON, os.path.realpath(__file__), *sys.argv[1:]])
+
+
+def _missing_requirements() -> list:
+    """
+    'name==version' of every requirement that isn't installed in exactly that version
+    """
+    missing = []
+    with open(REQUIREMENTS_FILE, encoding="utf-8") as file:
+        for line in file:
+            requirement = line.split("#", 1)[0].split()
+            if not requirement or requirement[0].startswith("-"):
+                continue
+            name, _, version = requirement[0].partition("==")
+            try:
+                installed = importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                installed = None
+            if installed is None or (version and installed != version):
+                missing.append(requirement[0])
+    return missing
+
+
+def _install_requirements() -> None:
+    """
+    Install requirements.txt into the running Python when anything in it is missing.
+
+    Done by ci_tooling/build_modules/universal2.py, which installs them with pip and then
+    replaces single architecture packages (e.g. wxPython) with universal2 ones, so
+    .bridgepatcher-venv stays usable on Intel and Apple Silicon Macs.
+    """
+    missing = _missing_requirements()
+    if not missing:
+        return
+    print(f"Build dependencies missing from {sys.prefix}: {', '.join(missing)}", flush=True)
+    print("Installing them from requirements.txt...", flush=True)
+    result = subprocess.run(
+        [sys.executable, "-m", "ci_tooling.build_modules.universal2", "--requirements", REQUIREMENTS_FILE],
+        cwd=BUILD_DIR, check=False,
+    )
+    still_missing = _missing_requirements()
+    if result.returncode != 0 or still_missing:
+        print(f"Error: installing the build dependencies failed{': ' + ', '.join(still_missing) if still_missing else ''}.", file=sys.stderr)
+        print(f"       Run '{sys.executable} -m ci_tooling.build_modules.universal2 --requirements requirements.txt'", file=sys.stderr)
+        print("       in this folder to see why, then build again.", file=sys.stderr)
+        sys.exit(3)
+    # Modules imported later in this process must see the new packages
+    importlib.invalidate_caches()
+
+
+if __name__ == "__main__" and not any(arg in ("-h", "--help") for arg in sys.argv[1:]):
+    _use_build_venv()
+    _install_requirements()
+
+
+from pathlib import Path
 
 import rich
 from rich.live import Live
 from rich.spinner import Spinner
-from pathlib import Path
 
 # Fix: Force the execution directory immediately before importing local modules.
 # This guarantees that 'ci_tooling' looks for assets in the right relative path.
