@@ -1,5 +1,5 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
-## 4.0.0.2005000 - 4.0.0 beta 5
+## 4.0.0.2005100 - 4.0.0 beta 5
 This release removes dead code and patches from misc.py, plus fixes a critical vulnerability:
 
     # --- Patch 2: Force FileVault on Broken Seal ---
