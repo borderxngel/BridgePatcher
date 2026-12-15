@@ -461,20 +461,37 @@ class BuildMiscellaneous:
                     if not touch_id_on_tahoe:
                         builder.get_kext_by_bundle_path(name)["MaxKernel"] = "24.99.99"
 
-                # AppleKeyStore-Tahoe 1.2.0 (Ventura 13.6 base) rejects unentitled Class C lock-state
-                # queries from dasd (selectors 0x07/0x11/0x23 on handles -6 and <= -2 such as -501)
-                # and omits err_sks_to_aks() translation on handle -2. Patch effective_bag_handle_actual()
-                # atomically in memory on Darwin 25+ to match stock macOS 26 AppleKeyStore (#605).
+                # AppleKeyStore-Tahoe 1.2.0 (Ventura 13.6 base) needs Darwin 25+ compatibility
+                # patches when T1 Touch ID is enabled:
+                # - effective_bag_handle_actual(): allow Class C lock-state queries on handles
+                #   -6 and <= -2 (e.g. -501) and translate handle -2 errors via err_sks_to_aks() (#605).
+                # - get_device_state / get_device_state_gated / change_lock_state: route booted
+                #   APFS volume keybag handle (-6) to local host SKS (0x150) instead of T1 sepOS
+                #   (0x148), which has no booted-volume keybag and returns -8 (0xfffffff8).
+                # - sel 0x0c (unlock_bag) and sel 0x0f (change_secret): accept Tahoe's expanded
+                #   5-scalar and 12-scalar inputs while keeping the >= 3 / >= 11 lower bounds.
                 if touch_id_on_tahoe and self.constants.t1_key_store_tahoe_version == "1.2.0":
                     self.config.setdefault("Kernel", {}).setdefault("Patch", [])
-                    aks_patch = builder.get_item_by_kv(
-                        self.config["Kernel"]["Patch"],
-                        "Comment",
+                    aks_patch_comments = (
                         "Fix AppleKeyStore-Tahoe 1.2.0 Class C handle/selector checks",
+                        "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in get_device_state to local SKS",
+                        "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in get_device_state_gated to local SKS",
+                        "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in change_lock_state to local SKS",
+                        "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0c (unlock_bag) Tahoe 5-scalar input",
+                        "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0f (change_secret) Tahoe 12-scalar input",
                     )
-                    if aks_patch:
-                        logging.info("- Enabling AppleKeyStore-Tahoe 1.2.0 Class C handle/selector patch")
-                        aks_patch["Enabled"] = True
+                    enabled_count = 0
+                    for comment in aks_patch_comments:
+                        aks_patch = builder.get_item_by_kv(
+                            self.config["Kernel"]["Patch"],
+                            "Comment",
+                            comment,
+                        )
+                        if aks_patch:
+                            aks_patch["Enabled"] = True
+                            enabled_count += 1
+                    if enabled_count:
+                        logging.info(f"- Enabled {enabled_count} AppleKeyStore-Tahoe 1.2.0 compatibility patches")
             except Exception as e:
                 logging.error(f"CRITICAL: Failed to configure T1 Security Chip: {e}")
                 logging.exception("Stack Trace:")

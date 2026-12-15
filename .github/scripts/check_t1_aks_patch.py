@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""check_t1_aks_patch.py: verify the T1 AppleKeyStore-Tahoe Class C Kernel -> Patch entry.
+"""check_t1_aks_patch.py: verify the T1 AppleKeyStore-Tahoe Kernel -> Patch entries.
 
-Checks that the OpenCore Kernel -> Patch entry in payloads/Config/config.plist:
-  1. Has valid template metadata (Enabled=False, Identifier=com.apple.driver.AppleKeyStore,
+Checks that the OpenCore Kernel -> Patch entries in payloads/Config/config.plist:
+  1. Have valid template metadata (Enabled=False, Identifier=com.apple.driver.AppleKeyStore,
      MinKernel=25.0.0, Count=1, equal-length Find/Replace/Mask/ReplaceMask).
-  2. Matches the x86_64 slice of the bundled AppleKeyStore-Tahoe.kext executable
+  2. Match the x86_64 slice of the bundled AppleKeyStore-Tahoe.kext executable
      (resolved from constants.py t1_key_store_tahoe_version) exactly once using
-     OpenCore's DataPatcher masked byte comparison.
-  3. Matches stock macOS AppleKeyStore.kext zero times when checked on macOS or
+     OpenCore's DataPatcher masked byte comparison, with non-overlapping patch ranges.
+  3. Match stock macOS AppleKeyStore.kext zero times when checked on macOS or
      when --stock-aks is provided.
 """
 
@@ -21,7 +21,14 @@ import sys
 import zipfile
 from pathlib import Path
 
-PATCH_COMMENT = "Fix AppleKeyStore-Tahoe 1.2.0 Class C handle/selector checks"
+PATCH_COMMENTS = (
+    "Fix AppleKeyStore-Tahoe 1.2.0 Class C handle/selector checks",
+    "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in get_device_state to local SKS",
+    "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in get_device_state_gated to local SKS",
+    "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in change_lock_state to local SKS",
+    "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0c (unlock_bag) Tahoe 5-scalar input",
+    "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0f (change_secret) Tahoe 12-scalar input",
+)
 DEFAULT_STOCK_AKS = Path("/System/Library/Extensions/AppleKeyStore.kext/Contents/MacOS/AppleKeyStore")
 
 
@@ -98,42 +105,22 @@ def verify_root(root: Path, stock_aks: Path | None = None) -> list[str]:
     errors: list[str] = []
     version = _read_aks_version(root)
     if version != "1.2.0":
-        print(f"Skipping Class C 1.2.0 patch binary check: bundled AppleKeyStore-Tahoe is {version}")
+        print(f"Skipping AppleKeyStore-Tahoe 1.2.0 patch binary check: bundled AppleKeyStore-Tahoe is {version}")
         return []
 
     cfg_path = root / "payloads" / "Config" / "config.plist"
     cfg = plistlib.loads(cfg_path.read_bytes())
-    patches = [
-        p for p in cfg.get("Kernel", {}).get("Patch", [])
-        if isinstance(p, dict) and p.get("Comment") == PATCH_COMMENT
-    ]
-    if len(patches) != 1:
-        return [f"Expected exactly 1 '{PATCH_COMMENT}' Kernel -> Patch entry, found {len(patches)}"]
+    all_patches = [p for p in cfg.get("Kernel", {}).get("Patch", []) if isinstance(p, dict)]
 
-    patch = patches[0]
-    if patch.get("Enabled") is not False:
-        errors.append("Template config.plist entry must keep Enabled=False (enabled only when T1 Touch ID is opt-in)")
-    if patch.get("Identifier") != "com.apple.driver.AppleKeyStore":
-        errors.append(f"Unexpected Identifier: {patch.get('Identifier')!r}")
-    if patch.get("MinKernel") != "25.0.0":
-        errors.append(f"Unexpected MinKernel: {patch.get('MinKernel')!r} (expected '25.0.0')")
-    if patch.get("Count") != 1:
-        errors.append(f"Unexpected Count: {patch.get('Count')!r} (expected 1)")
-
-    find_bytes = patch.get("Find", b"")
-    mask_bytes = patch.get("Mask", b"")
-    repl_bytes = patch.get("Replace", b"")
-    rmask_bytes = patch.get("ReplaceMask", b"")
-    lengths = {len(find_bytes), len(mask_bytes), len(repl_bytes), len(rmask_bytes)}
-    if not find_bytes or len(lengths) != 1:
-        return errors + [
-            f"Find/Mask/Replace/ReplaceMask lengths must be non-empty and equal "
-            f"({len(find_bytes)}, {len(mask_bytes)}, {len(repl_bytes)}, {len(rmask_bytes)})"
-        ]
+    misc_path = root / "bridgepatcher" / "efi_builder" / "misc.py"
+    misc_src = misc_path.read_text(encoding="utf-8")
+    for comment in PATCH_COMMENTS:
+        if comment not in misc_src:
+            errors.append(f"'{comment}' missing from {misc_path.relative_to(root)}")
 
     zip_path = root / "payloads" / "Kexts" / "Misc" / f"AppleKeyStore-Tahoe-v{version}.zip"
     if not zip_path.is_file():
-        return errors + [f"Missing bundled kext archive: {zip_path.relative_to(root)}"]
+        return [f"Missing bundled kext archive: {zip_path.relative_to(root)}"]
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         exec_members = [
@@ -141,28 +128,72 @@ def verify_root(root: Path, stock_aks: Path | None = None) -> list[str]:
             if n.endswith("/Contents/MacOS/AppleKeyStore") and not n.startswith("__MACOSX/")
         ]
         if len(exec_members) != 1:
-            return errors + [f"Expected 1 AppleKeyStore Mach-O in {zip_path.name}, found {exec_members}"]
+            return [f"Expected 1 AppleKeyStore Mach-O in {zip_path.name}, found {exec_members}"]
         bundled_bin = _extract_x86_64_slice(zf.read(exec_members[0]))
 
-    bundled_hits = find_masked_matches(bundled_bin, find_bytes, mask_bytes)
-    if len(bundled_hits) != 1:
-        errors.append(
-            f"Expected exactly 1 match in bundled {zip_path.name} ({exec_members[0]}), "
-            f"got {len(bundled_hits)} ({[hex(h) for h in bundled_hits]})"
-        )
-    else:
-        print(f"OK: bundled {zip_path.name} matched once at {hex(bundled_hits[0])} ({len(find_bytes)} bytes)")
-
     stock_path = stock_aks or (DEFAULT_STOCK_AKS if DEFAULT_STOCK_AKS.is_file() else None)
-    if stock_path and stock_path.is_file():
-        stock_bin = _extract_x86_64_slice(stock_path.read_bytes())
-        stock_hits = find_masked_matches(stock_bin, find_bytes, mask_bytes)
-        if stock_hits:
+    stock_bin = _extract_x86_64_slice(stock_path.read_bytes()) if stock_path and stock_path.is_file() else None
+
+    patched_bin = bytearray(bundled_bin)
+    matched_spans: list[tuple[int, int, str]] = []
+
+    for comment in PATCH_COMMENTS:
+        entries = [p for p in all_patches if p.get("Comment") == comment]
+        if len(entries) != 1:
+            errors.append(f"Expected exactly 1 '{comment}' Kernel -> Patch entry, found {len(entries)}")
+            continue
+
+        patch = entries[0]
+        if patch.get("Enabled") is not False:
+            errors.append(f"'{comment}': template config.plist entry must keep Enabled=False")
+        if patch.get("Identifier") != "com.apple.driver.AppleKeyStore":
+            errors.append(f"'{comment}': unexpected Identifier {patch.get('Identifier')!r}")
+        if patch.get("MinKernel") != "25.0.0":
+            errors.append(f"'{comment}': unexpected MinKernel {patch.get('MinKernel')!r} (expected '25.0.0')")
+        if patch.get("Count") != 1:
+            errors.append(f"'{comment}': unexpected Count {patch.get('Count')!r} (expected 1)")
+
+        find_bytes = patch.get("Find", b"")
+        mask_bytes = patch.get("Mask", b"")
+        repl_bytes = patch.get("Replace", b"")
+        rmask_bytes = patch.get("ReplaceMask", b"")
+        lengths = {len(find_bytes), len(mask_bytes), len(repl_bytes), len(rmask_bytes)}
+        if not find_bytes or len(lengths) != 1:
             errors.append(
-                f"Patch unexpectedly matched stock {stock_path} at {[hex(h) for h in stock_hits]} (expected 0 matches)"
+                f"'{comment}': Find/Mask/Replace/ReplaceMask lengths must be non-empty and equal "
+                f"({len(find_bytes)}, {len(mask_bytes)}, {len(repl_bytes)}, {len(rmask_bytes)})"
+            )
+            continue
+
+        # Match against sequential patched image so earlier patches cannot break later entries
+        bundled_hits = find_masked_matches(bytes(patched_bin), find_bytes, mask_bytes)
+        if len(bundled_hits) != 1:
+            errors.append(
+                f"'{comment}': expected exactly 1 match in bundled {zip_path.name} ({exec_members[0]}), "
+                f"got {len(bundled_hits)} ({[hex(h) for h in bundled_hits]})"
             )
         else:
-            print(f"OK: stock {stock_path} matched 0 times")
+            start = bundled_hits[0]
+            end = start + len(find_bytes)
+            for prev_start, prev_end, prev_comment in matched_spans:
+                if start < prev_end and prev_start < end:
+                    errors.append(
+                        f"'{comment}' ({hex(start)}..{hex(end - 1)}) overlaps "
+                        f"'{prev_comment}' ({hex(prev_start)}..{hex(prev_end - 1)})"
+                    )
+            matched_spans.append((start, end, comment))
+            for i in range(len(find_bytes)):
+                patched_bin[start + i] = (patched_bin[start + i] & ~rmask_bytes[i]) | (repl_bytes[i] & rmask_bytes[i])
+            print(f"OK: bundled {zip_path.name} matched '{comment}' once at {hex(start)} ({len(find_bytes)} bytes)")
+
+        if stock_bin is not None:
+            stock_hits = find_masked_matches(stock_bin, find_bytes, mask_bytes)
+            if stock_hits:
+                errors.append(
+                    f"'{comment}': unexpectedly matched stock {stock_path} at {[hex(h) for h in stock_hits]} (expected 0 matches)"
+                )
+            else:
+                print(f"OK: stock {stock_path} matched '{comment}' 0 times")
 
     return errors
 
