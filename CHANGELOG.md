@@ -1,8 +1,5 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
 ## 4.0.0.2006000 - 4.0.0 beta 6
-> [!IMPORTANT]
-> **On T2 Macs, rebuild and install OpenCore with this release.** T2TahoeFixup 1.2.0 fixes incremental macOS 26 Tahoe updates failing with `MSU_ERR_CONTENT_HASHES`, and T2 Macs now restart properly after a kernel panic instead of hanging.
-
 This release fixes incremental Tahoe updates and kernel panic handling on T2 Macs, adds Wi-Fi support for three more T2 Macs and fixes the list of macOS installers you can download. All changes are by [cook0001](https://github.com/cook0001).
 
 This release:
@@ -11,8 +8,6 @@ This release:
 - adds Wi-Fi support on macOS 26 Tahoe for the MacBook Pro 13" 2019 and 2020 with two Thunderbolt 3 ports (MacBookPro15,4 and MacBookPro16,3) and the MacBook Air 2020 with Intel (MacBookAir9,1). These Macs have the BCM4377b Wi-Fi chip, whose firmware Tahoe no longer includes. BridgePatcher now uses the Mac's own Apple Wi-Fi firmware from macOS 15.7.7 Sequoia (24G720). Tested on real hardware on the MacBook Air 2020 (MacBookAir9,1) ([#1054](https://github.com/bridgepatcher/BridgePatcher/pull/1054))
 - accepts the BCM4355 Wi-Fi firmware for the MacBook Air 2018 and 2019 (MacBookAir8,1 and MacBookAir8,2) from either macOS 14.6.1 Sonoma or macOS 12 Monterey. Each set of firmware files is still checked file by file, and a folder that mixes files from both is refused ([#1054](https://github.com/bridgepatcher/BridgePatcher/pull/1054))
 - fixes the list of macOS installers you can download. Since 4.0.0 alpha 20.5.5, BridgePatcher was missing the Big Sur entry it needs to build the address of Apple's software update catalog ([#1092](https://github.com/bridgepatcher/BridgePatcher/pull/1092))
-
-The README now credits cook0001 for more of their work.
 
 ## 4.0.0.2005100 - 4.0.0 beta 5
 This release removes dead code and patches from misc.py, plus fixes a critical vulnerability:
