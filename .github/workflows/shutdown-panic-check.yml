@@ -8,6 +8,11 @@ name: Check T2 EFI builds for forced power-off panics
 #   - no-shutdown-fix: T2ShutdownFix.efi (cook0001/T2-Drivers) isn't loaded
 #     after OpenRuntime.efi, so Shut Down in the picker can't clear the wedged
 #     keystore and only an NVRAM reset helps (applekeystore-timeout-notice.yml)
+#   - shutdown-fix-*: bugs in T2ShutdownFix.efi itself (not a runtime driver,
+#     bad section alignment, stripped relocations, W+X sections) or in its
+#     Arguments (--dry-run, only some steps, unknown flags). The binary is
+#     checked in the built EFI and in the latest cook0001/T2-Drivers release,
+#     which is downloaded and verified (SHA256SUMS + build provenance) first.
 #
 # .github/scripts/check_shutdown_panics.py runs the real EFI builder for every
 # T2 model, with default settings and with all debug options on. It shares its
@@ -93,10 +98,40 @@ jobs:
       - name: Install dependencies
         run: python3 -m pip install --quiet --disable-pip-version-check $CHECK_DEPS
 
+      # The latest T2-Drivers release, so bugs in T2ShutdownFix.efi show up
+      # before it is added. Only parsed by the check, never run.
+      - name: Download T2-Drivers release
+        id: upstream
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/t2-drivers"
+          mkdir -p "$dir"
+          tag=$(gh api repos/cook0001/T2-Drivers/releases --jq '[.[] | select(.draft | not)][0].tag_name // ""')
+          if ! [[ "$tag" =~ ^v[0-9A-Za-z.+-]+$ ]]; then
+            echo "::warning::No usable T2-Drivers release tag ('$tag')"
+            exit 1
+          fi
+          zip_name="T2-Drivers-${tag#v}-Release.zip"
+          gh release download "$tag" --repo cook0001/T2-Drivers --dir "$dir" --pattern "$zip_name" --pattern SHA256SUMS.txt
+          # The zip must be listed in SHA256SUMS.txt and match it...
+          awk -v f="$zip_name" '$2 == f && $1 ~ /^[0-9a-f]{64}$/' "$dir/SHA256SUMS.txt" > "$dir/expected.txt"
+          [ "$(wc -l < "$dir/expected.txt")" -eq 1 ]
+          (cd "$dir" && sha256sum --check --strict expected.txt)
+          # ...and have been built by T2-Drivers' own release workflow
+          gh attestation verify "$dir/$zip_name" --repo cook0001/T2-Drivers \
+            --signer-workflow cook0001/T2-Drivers/.github/workflows/release.yml
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "zip=$dir/$zip_name" >> "$GITHUB_OUTPUT"
+
       - name: Check forced power-off panics
         id: check
         env:
           EVENT: ${{ github.event_name }}
+          UPSTREAM_ZIP: ${{ steps.upstream.outputs.zip }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
         run: |
           set +e
           out="$RUNNER_TEMP/shutdown-panic"
@@ -111,10 +146,17 @@ jobs:
             exit 0
           fi
 
+          upstream=(--upstream-unavailable)
+          if [ -n "$UPSTREAM_ZIP" ]; then
+            upstream=(--upstream-zip "$UPSTREAM_ZIP" --upstream-tag "$UPSTREAM_TAG")
+          elif ! python3 "$script" --help | grep -q -- --upstream-zip; then
+            upstream=()   # base branch's check doesn't know the option yet
+          fi
+
           if [ "$EVENT" = "pull_request" ]; then
-            python3 "$script" --root pr --baseline trusted --json "$out/result.json" --summary "$out/summary.md"
+            python3 "$script" --root pr --baseline trusted --json "$out/result.json" --summary "$out/summary.md" "${upstream[@]}"
           else
-            python3 "$script" --root trusted --json "$out/result.json" --summary "$out/summary.md"
+            python3 "$script" --root trusted --json "$out/result.json" --summary "$out/summary.md" "${upstream[@]}"
           fi
           rc=$?
           echo "rc=$rc" >> "$GITHUB_OUTPUT"
@@ -207,13 +249,17 @@ jobs:
               `**Why this matters:** a forced power-off leaves the T2's SEP keystore wedged, and the next boot panics with ` +
               `\`AppleKeyStore: sks request timeout\`. A build is affected when a panic halts instead of rebooting (so users have ` +
               `to force a power-off, which starts the loop again), or when \`T2ShutdownFix.efi\` isn't loaded, so Shut Down in ` +
-              `the picker can't clear the keystore and only an NVRAM reset helps.\n\n` +
+              `the picker can't clear the keystore and only an NVRAM reset helps. \`shutdown-fix-*\` rows are bugs in ` +
+              `\`T2ShutdownFix.efi\` itself or in its Arguments; rows for \`cook0001/T2-Drivers\` are about its latest ` +
+              `release and have to be fixed there.\n\n` +
               `<details><summary>Deutsch</summary>\n\n` +
               `Automatischer Bericht des Checks auf ${where}. Wird bei jedem Push auf \`main\`, jedem Release und jeden Montag ` +
               `aktualisiert und automatisch geschlossen, sobald alles besteht.\n\n` +
               `**Warum das wichtig ist:** Nach einem erzwungenen Ausschalten bleibt der SEP-Keystore des T2 hängen und der nächste ` +
               `Start endet in \`AppleKeyStore: sks request timeout\`. Betroffen ist ein Build, wenn eine Panic anhält statt neu zu ` +
-              `starten, oder wenn \`T2ShutdownFix.efi\` fehlt - dann hilft nur ein NVRAM-Reset.\n` +
+              `starten, oder wenn \`T2ShutdownFix.efi\` fehlt - dann hilft nur ein NVRAM-Reset. \`shutdown-fix-*\`-Zeilen ` +
+              `sind Fehler in \`T2ShutdownFix.efi\` selbst oder in seinen Arguments; Zeilen zu \`cook0001/T2-Drivers\` ` +
+              `betreffen dessen neuestes Release und müssen dort behoben werden.\n` +
               `</details>\n\n`;
 
             if (fatal) {
@@ -223,6 +269,11 @@ jobs:
               body += `## ❌ ${problems.length} problem(s)\n\n| Case | Model | Rule | Problem |\n|---|---|---|---|\n` +
                       problems.slice(0, MAX).map(p => `| \`${esc(p.case)}\` | \`${esc(p.subject)}\` | \`${esc(p.rule)}\` | ${esc(p.message)} |`).join('\n') +
                       (problems.length > MAX ? `\n\n…and ${problems.length - MAX} more - see the [run log](${runUrl}).` : '') + `\n`;
+            }
+            const upstreamErrors = result && Array.isArray(result.errors) ? result.errors.filter(e => e.case === 'upstream') : [];
+            if (upstreamErrors.length) {
+              body += `\n## ⚠️ Couldn't check the T2-Drivers release\n\n` +
+                      upstreamErrors.map(e => `- ${esc(e.subject)}: ${esc(e.message)}`).join('\n') + `\n`;
             }
             if (body.length > 65000) body = body.slice(0, 64000) + `\n\n…truncated - see the [run log](${runUrl}).`;
 

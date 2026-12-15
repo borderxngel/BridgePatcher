@@ -23,6 +23,23 @@ Two things in the EFI decide whether that happens:
                     a forced power-off. Without it, OpenCore's Shut Down doesn't
                     clear it and the only way out is an NVRAM reset.
 
+When T2ShutdownFix.efi is there, it is also checked for bugs that stop it from
+doing its job or crash the Mac at shutdown/restart:
+
+  shutdown-fix-image      not a loadable PE32+ x86-64 UEFI image
+  shutdown-fix-subsystem  not built as a runtime driver (subsystem 12)
+  shutdown-fix-alignment  sections not 4 KiB aligned (required for runtime drivers)
+  shutdown-fix-relocs     relocations stripped, so it can't be relocated
+  shutdown-fix-wx         a section that is both writable and executable
+  shutdown-fix-dry-run    Arguments has --dry-run, so it hooks nothing
+  shutdown-fix-steps      Arguments runs only some of the pre-shutdown steps
+  shutdown-fix-unknown-arg  Arguments has a flag the driver silently ignores
+
+The binary checks run on the copy in the built EFI and, with --upstream-zip, on
+the latest cook0001/T2-Drivers release (downloaded and verified by the
+workflow), so bugs show up before the driver is added. Bugs in the driver
+itself have to be fixed in cook0001/T2-Drivers.
+
 Like check_secure_boot_model.py, this runs the real EFI builder for every T2
 model (off macOS with the same inert stubs) for these option sets:
 
@@ -31,19 +48,23 @@ model (off macOS with the same inert stubs) for these option sets:
 
 Usage:
   check_shutdown_panics.py --root DIR [--baseline DIR] --json OUT [--summary OUT.md]
+                           [--upstream-zip ZIP --upstream-tag TAG | --upstream-unavailable]
 
 Exit code: 0 = OK, 1 = problems (new ones, if --baseline is given),
            2 = the check itself could not run against --root.
 """
 
 import argparse
+import hashlib
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import time
-from pathlib import Path
+import zipfile
+from pathlib import Path, PurePosixPath
 
 CASES = ["default", "debug-options"]
 
@@ -51,6 +72,21 @@ APPLE_NVRAM_UUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 DB_REBOOT_ALWAYS = 0x100000
 SHUTDOWN_FIX     = "T2ShutdownFix.efi"
 OPEN_RUNTIME     = "OpenRuntime.efi"
+SHIPPED_FIX      = f"EFI/OC/Drivers/{SHUTDOWN_FIX}"
+
+# T2ShutdownFix.efi Arguments, from T2ParseLoadOptions() in
+# cook0001/T2-Drivers Drivers/T2ShutdownFix/T2ShutdownFix.c (matched case-insensitively)
+SHUTDOWN_FIX_STEP_ARGS  = ["--osinfo", "--hbkp", "--lw-events", "--wlf", "--debuglog"]
+SHUTDOWN_FIX_KNOWN_ARGS = set(SHUTDOWN_FIX_STEP_ARGS) | {"--all", "--dry-run", "--verbose", "-v"}
+
+IMAGE_FILE_MACHINE_AMD64   = 0x8664
+IMAGE_FILE_RELOCS_STRIPPED = 0x0001
+PE32_PLUS_MAGIC            = 0x020B
+EFI_RUNTIME_DRIVER         = 12
+RUNTIME_SECTION_ALIGNMENT  = 0x1000
+IMAGE_SCN_MEM_EXECUTE      = 0x20000000
+IMAGE_SCN_MEM_WRITE        = 0x80000000
+MAX_DRIVER_SIZE            = 16 * 1024 * 1024
 
 WORKER_TIMEOUT = 30 * 60
 
@@ -79,6 +115,110 @@ def _halting_debug_values(boot_args: str) -> list:
     return halting
 
 
+def _check_shutdown_fix_binary(case: str, subject: str, data: bytes, fix_hint: str) -> list:
+    """
+    Static checks of the T2ShutdownFix.efi PE image. It hooks gRT->ResetSystem,
+    so it has to stay a valid runtime image after ExitBootServices and
+    SetVirtualAddressMap - otherwise macOS calls into broken code on every
+    restart and shutdown.
+    """
+    problems = []
+    sha = hashlib.sha256(data).hexdigest()[:12]
+
+    def add(rule, message):
+        problems.append(_problem(case, subject, rule, f"{message} (sha256 {sha}…). {fix_hint}"))
+
+    def bad_image(why):
+        add("shutdown-fix-image",
+            f"{SHUTDOWN_FIX} isn't a loadable UEFI driver ({why}): OpenCore can't start it, so Shut Down in the "
+            "picker can't clear the wedged keystore")
+        return problems
+
+    if len(data) < 0x40 or data[:2] != b"MZ":
+        return bad_image("no MZ header")
+    pe_off = struct.unpack_from("<I", data, 0x3C)[0]
+    if pe_off + 24 > len(data) or data[pe_off:pe_off + 4] != b"PE\x00\x00":
+        return bad_image("no PE signature")
+    machine, num_sections, _, _, _, opt_size, characteristics = struct.unpack_from("<HHIIIHH", data, pe_off + 4)
+    if machine != IMAGE_FILE_MACHINE_AMD64:
+        return bad_image(f"machine 0x{machine:04x}, not x86-64")
+    opt_off = pe_off + 24
+    if opt_size < 112 or opt_off + opt_size > len(data):
+        return bad_image("truncated optional header")
+    if struct.unpack_from("<H", data, opt_off)[0] != PE32_PLUS_MAGIC:
+        return bad_image("not PE32+")
+    section_align = struct.unpack_from("<I", data, opt_off + 32)[0]
+    subsystem = struct.unpack_from("<H", data, opt_off + 68)[0]
+
+    sections = []
+    sec_off = opt_off + opt_size
+    if sec_off + num_sections * 40 > len(data):
+        return bad_image("truncated section table")
+    for i in range(num_sections):
+        off = sec_off + i * 40
+        name = data[off:off + 8].rstrip(b"\x00").decode("ascii", "replace")
+        raw_size, raw_ptr = struct.unpack_from("<II", data, off + 16)
+        flags = struct.unpack_from("<I", data, off + 36)[0]
+        if raw_size and raw_ptr + raw_size > len(data):
+            return bad_image(f"section {name} runs past the end of the file")
+        sections.append((name, flags))
+
+    if subsystem != EFI_RUNTIME_DRIVER:
+        add("shutdown-fix-subsystem",
+            f"{SHUTDOWN_FIX} is built with PE subsystem {subsystem}, not {EFI_RUNTIME_DRIVER} (runtime driver): the "
+            "firmware frees its code at ExitBootServices, so if gRT->ResetSystem still points at its hook (for "
+            "example because another driver wrapped ResetSystem after it), macOS jumps into freed memory on "
+            "restart and shutdown")
+    elif section_align < RUNTIME_SECTION_ALIGNMENT:
+        add("shutdown-fix-alignment",
+            f"{SHUTDOWN_FIX} has SectionAlignment 0x{section_align:x}; runtime drivers need 0x{RUNTIME_SECTION_ALIGNMENT:x} "
+            "so the firmware can map their code and data with separate permissions (Memory Attributes Table) - "
+            "otherwise the mapping macOS gets for it can be wrong when it calls ResetSystem")
+    if characteristics & IMAGE_FILE_RELOCS_STRIPPED:
+        add("shutdown-fix-relocs",
+            f"{SHUTDOWN_FIX} has its relocations stripped: it only loads at its preferred address and can't be "
+            "relocated when macOS calls SetVirtualAddressMap")
+    for name, flags in sections:
+        if flags & IMAGE_SCN_MEM_EXECUTE and flags & IMAGE_SCN_MEM_WRITE:
+            add("shutdown-fix-wx",
+                f"{SHUTDOWN_FIX} section {name or '(unnamed)'} is both writable and executable: its runtime "
+                "memory can't be mapped W^X, and firmware that enforces the Memory Attributes Table can fault on it")
+    return problems
+
+
+def _check_shutdown_fix_entry(case: str, model: str, entry: dict) -> list:
+    """
+    The driver silently ignores flags it doesn't know, and --dry-run or a
+    single step flag (meant for A/B tests on hardware) leave it doing nothing
+    or only part of boot.efi's pre-shutdown steps.
+    """
+    problems = []
+    tokens = [t.lower() for t in str(entry.get("Arguments") or "").split()]
+    if "--dry-run" in tokens:
+        problems.append(_problem(case, model, "shutdown-fix-dry-run",
+            f"{SHUTDOWN_FIX} has --dry-run in Arguments: it only checks for a T2 and doesn't hook ResetSystem, so "
+            "Shut Down in the picker still can't clear the wedged keystore"))
+    steps = [t for t in tokens if t in SHUTDOWN_FIX_STEP_ARGS]
+    if steps and "--all" not in tokens:
+        missing = [s for s in SHUTDOWN_FIX_STEP_ARGS if s not in steps]
+        problems.append(_problem(case, model, "shutdown-fix-steps",
+            f"{SHUTDOWN_FIX} Arguments only select {' '.join(steps)}, so {' '.join(missing)} don't run: these "
+            "flags are for A/B tests on hardware, and without all of boot.efi's pre-shutdown steps Shut Down may "
+            "not clear the wedged keystore"))
+    unknown = [t for t in tokens if t not in SHUTDOWN_FIX_KNOWN_ARGS]
+    if unknown:
+        problems.append(_problem(case, model, "shutdown-fix-unknown-arg",
+            f"{SHUTDOWN_FIX} ignores unknown Arguments without any warning: {' '.join(unknown)} "
+            f"(known: {' '.join(sorted(SHUTDOWN_FIX_KNOWN_ARGS))})"))
+    return problems
+
+
+def _load_order(drivers: list) -> list:
+    # OpenCore starts LoadEarly drivers first, then the rest, each in list order
+    return ([d.get("Path") for d in drivers if d.get("LoadEarly") is True] +
+            [d.get("Path") for d in drivers if d.get("LoadEarly") is not True])
+
+
 def _check_config(case: str, model: str, config: dict, drivers_dir: Path) -> list:
     problems = []
 
@@ -93,8 +233,8 @@ def _check_config(case: str, model: str, config: dict, drivers_dir: Path) -> lis
         return problems  # the driver list doesn't depend on the debug options
 
     drivers = [d for d in config.get("UEFI", {}).get("Drivers", []) if isinstance(d, dict)]
-    paths = [d.get("Path") for d in drivers]
-    fix = next((d for d in drivers if d.get("Path") == SHUTDOWN_FIX), None)
+    fix = next((d for d in drivers if d.get("Path") == SHUTDOWN_FIX and d.get("Enabled") is True), None)
+    fix = fix or next((d for d in drivers if d.get("Path") == SHUTDOWN_FIX), None)
     if fix is None or fix.get("Enabled") is not True or not (drivers_dir / SHUTDOWN_FIX).is_file():
         why = ("isn't in UEFI > Drivers" if fix is None else
                "is in UEFI > Drivers but disabled" if fix.get("Enabled") is not True else
@@ -102,10 +242,14 @@ def _check_config(case: str, model: str, config: dict, drivers_dir: Path) -> lis
         problems.append(_problem(case, model, "no-shutdown-fix",
             f"{SHUTDOWN_FIX} {why}: after a forced power-off, Shut Down in the picker can't clear the wedged "
             "keystore and the next boot panics with 'sks request timeout' until the user resets NVRAM"))
-    elif OPEN_RUNTIME in paths and paths.index(SHUTDOWN_FIX) < paths.index(OPEN_RUNTIME):
+        return problems
+
+    order = _load_order([d for d in drivers if d.get("Enabled") is True])
+    if OPEN_RUNTIME in order and order.index(SHUTDOWN_FIX) < order.index(OPEN_RUNTIME):
         problems.append(_problem(case, model, "no-shutdown-fix",
-            f"{SHUTDOWN_FIX} is loaded before {OPEN_RUNTIME}, so it can't unhook ResetSystem cleanly at "
-            "ExitBootServices"))
+            f"{SHUTDOWN_FIX} is loaded before {OPEN_RUNTIME} (check the order and LoadEarly), so it can't unhook "
+            "ResetSystem cleanly at ExitBootServices"))
+    problems.extend(_check_shutdown_fix_entry(case, model, fix))
     return problems
 
 
@@ -134,6 +278,7 @@ def _worker(root: str, case: str, out_path: str) -> None:
     utilities.get_rom = lambda *args, **kwargs: None
 
     problems, checked, errors = [], 0, []
+    shipped_seen = set()
     for model in [m for m in model_array.T2Macs if m in smbios_data.smbios_dictionary]:
         c = constants.Constants()
         c.computer = copy.deepcopy(example_data.iMac.iMac201_Stock)
@@ -167,6 +312,16 @@ def _worker(root: str, case: str, out_path: str) -> None:
             errors.append({"case": case, "subject": model,
                            "message": "power button NMI is on but the build has no debug= boot-arg to check"})
         problems.extend(_check_config(case, model, config, efi / "Drivers"))
+
+        # The same binary ships to every model: check each distinct copy once
+        shipped = efi / "Drivers" / SHUTDOWN_FIX
+        if case == "default" and shipped.is_file():
+            data = shipped.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if digest not in shipped_seen:
+                shipped_seen.add(digest)
+                problems.extend(_check_shutdown_fix_binary(case, SHIPPED_FIX, data,
+                    "Update it to a fixed cook0001/T2-Drivers release, or report the bug there."))
 
     with open(out_path, "w", encoding="utf-8") as f:
         json.dump({"case": case, "checked": checked, "problems": problems, "errors": errors}, f)
@@ -212,6 +367,33 @@ def run_tree(root: Path) -> dict:
     return results
 
 
+def check_upstream(zip_path: str, tag: str) -> dict:
+    """
+    Check T2ShutdownFix.efi from a cook0001/T2-Drivers release zip. The
+    workflow downloads it and verifies its checksum and build provenance
+    first; the driver is only parsed here, never extracted or run.
+    """
+    subject = f"cook0001/T2-Drivers {tag}"
+    result = {"checked": 0, "problems": [], "errors": []}
+    try:
+        with zipfile.ZipFile(zip_path) as archive:
+            members = [m for m in archive.infolist() if PurePosixPath(m.filename).name == SHUTDOWN_FIX]
+            if len(members) != 1:
+                raise ValueError(f"expected one {SHUTDOWN_FIX} in the release zip, found {len(members)}")
+            member = members[0]
+            name = PurePosixPath(member.filename)
+            if name.is_absolute() or ".." in name.parts or member.file_size > MAX_DRIVER_SIZE:
+                raise ValueError(f"refusing suspicious zip entry {member.filename!r} ({member.file_size} bytes)")
+            data = archive.read(member)
+    except (OSError, zipfile.BadZipFile, ValueError) as e:
+        result["errors"].append({"case": "upstream", "subject": subject, "message": str(e)[:300]})
+        return result
+    result["checked"] = 1
+    result["problems"] = _check_shutdown_fix_binary("upstream", subject, data,
+        "This is a bug in the driver itself and has to be fixed in cook0001/T2-Drivers; don't add this release.")
+    return result
+
+
 def _key(p):
     return (p["case"], p["subject"], p["rule"])
 
@@ -241,6 +423,10 @@ def main() -> int:
     parser.add_argument("--baseline")
     parser.add_argument("--json")
     parser.add_argument("--summary")
+    parser.add_argument("--upstream-zip", help="verified cook0001/T2-Drivers *-Release.zip to check as well")
+    parser.add_argument("--upstream-tag", default="latest release")
+    parser.add_argument("--upstream-unavailable", action="store_true",
+                        help="the workflow couldn't download or verify the upstream release")
     parser.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--case", help=argparse.SUPPRESS)
     parser.add_argument("--out", help=argparse.SUPPRESS)
@@ -262,7 +448,22 @@ def main() -> int:
         else:
             known_keys = {_key(p) for p in base["problems"]}
 
-    new = [p for p in current["problems"] if _key(p) not in known_keys]
+    # The upstream release doesn't depend on the tree, so a PR never introduces its bugs
+    if args.upstream_zip or args.upstream_unavailable:
+        if args.upstream_zip:
+            up = check_upstream(args.upstream_zip, args.upstream_tag)
+        else:
+            up = {"checked": 0, "problems": [], "errors": [{"case": "upstream", "subject": "cook0001/T2-Drivers",
+                  "message": "the latest release couldn't be downloaded or its checksum/provenance didn't verify"}]}
+        current["cases"]["upstream"] = {"checked": up["checked"], "problems": len(up["problems"]),
+                                        "errors": len(up["errors"]), "seconds": 0}
+        current["problems"].extend(up["problems"])
+        current["errors"].extend(up["errors"])
+        if args.baseline:
+            known_keys |= {_key(p) for p in up["problems"]}
+        print(f"[upstream] checked {up['checked']}, problems {len(up['problems'])}, could not check {len(up['errors'])}")
+
+    new =[p for p in current["problems"] if _key(p) not in known_keys]
     known = [p for p in current["problems"] if _key(p) in known_keys]
     result = {"fatal": current["fatal"], "cases": current["cases"], "new": new, "known": known,
               "errors": current["errors"]}
