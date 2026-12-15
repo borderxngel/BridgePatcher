@@ -2924,6 +2924,36 @@
                     <key>Skip</key>
                     <integer>0</integer>
                 </dict>
+                <dict>
+                    <key>Arch</key>
+                    <string>x86_64</string>
+                    <key>Base</key>
+                    <string></string>
+                    <key>Comment</key>
+                    <string>Allow AppleCredentialManager 1.0.0 Tahoe param 0x0e (transport encryption version)</string>
+                    <key>Count</key>
+                    <integer>1</integer>
+                    <key>Enabled</key>
+                    <false/>
+                    <key>Find</key>
+                    <data>VUiJ5UiF/w+ELgIAAIsHSIP4C3dCSI0NcQIAAEhjBIFIAcj/4DHAg38QEA+ECAIAAEiNPQAAAABIjTUAAAAASI0NAAAAAEyNBQAAAAAx0kG5KwAAAOskSI09AAAAAEiNNQAAAABIjQ0AAAAATI0FAAAAADHSQblLAAAA</data>
+                    <key>Identifier</key>
+                    <string>com.apple.driver.AppleCredentialManager</string>
+                    <key>Limit</key>
+                    <integer>0</integer>
+                    <key>Mask</key>
+                    <data>/////////////////////////////////////////////////////////////////////wAAAAD///8AAAAA////AAAAAP///wAAAAD/////////////////AAAAAP///wAAAAD///8AAAAA////AAAAAP//////////</data>
+                    <key>MaxKernel</key>
+                    <string></string>
+                    <key>MinKernel</key>
+                    <string>25.0.0</string>
+                    <key>Replace</key>
+                    <data>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAg/gOdQqDfxABdQQxwF3DuP3///9dw5CQkJCQkJCQkJCQkJCQ</data>
+                    <key>ReplaceMask</key>
+                    <data>AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA////////////////////////////////////////////////</data>
+                    <key>Skip</key>
+                    <integer>0</integer>
+                </dict>
             </array>
             <key>Quirks</key>
             <dict>

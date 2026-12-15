@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""check_t1_aks_patch.py: verify the T1 AppleKeyStore-Tahoe Kernel -> Patch entries.
+"""check_t1_aks_patch.py: verify the T1 macOS Tahoe Kernel -> Patch entries.
 
-Checks that the OpenCore Kernel -> Patch entries in payloads/Config/config.plist:
-  1. Have valid template metadata (Enabled=False, Identifier=com.apple.driver.AppleKeyStore,
-     MinKernel=25.0.0, Count=1, equal-length Find/Replace/Mask/ReplaceMask).
-  2. Match the x86_64 slice of the bundled AppleKeyStore-Tahoe.kext executable
-     (resolved from constants.py t1_key_store_tahoe_version) exactly once using
-     OpenCore's DataPatcher masked byte comparison, with non-overlapping patch ranges.
-  3. Match stock macOS AppleKeyStore.kext zero times when checked on macOS or
-     when --stock-aks is provided.
+Checks that the OpenCore Kernel -> Patch entries in payloads/Config/config.plist for
+AppleKeyStore-Tahoe and AppleCredentialManager:
+  1. Have valid template metadata (Enabled=False, expected Identifier, MinKernel=25.0.0,
+     Count=1, equal-length Find/Replace/Mask/ReplaceMask).
+  2. Match the x86_64 slice of the bundled kext executable (resolved from constants.py)
+     exactly once using OpenCore's DataPatcher masked byte comparison, with non-overlapping
+     patch ranges.
+  3. Match stock macOS kexts zero times when checked on macOS or when --stock-aks /
+     --stock-acm is provided.
 """
 
 from __future__ import annotations
@@ -19,9 +20,10 @@ import plistlib
 import struct
 import sys
 import zipfile
+from dataclasses import dataclass
 from pathlib import Path
 
-PATCH_COMMENTS = (
+AKS_PATCH_COMMENTS = (
     "Fix AppleKeyStore-Tahoe 1.2.0 Class C handle/selector checks",
     "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in get_device_state to local SKS",
     "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in get_device_state_gated to local SKS",
@@ -29,7 +31,47 @@ PATCH_COMMENTS = (
     "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0c (unlock_bag) Tahoe 5-scalar input",
     "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0f (change_secret) Tahoe 12-scalar input",
 )
+ACM_PATCH_COMMENTS = (
+    "Allow AppleCredentialManager 1.0.0 Tahoe param 0x0e (transport encryption version)",
+)
 DEFAULT_STOCK_AKS = Path("/System/Library/Extensions/AppleKeyStore.kext/Contents/MacOS/AppleKeyStore")
+DEFAULT_STOCK_ACM = Path("/System/Library/Extensions/AppleCredentialManager.kext/Contents/MacOS/AppleCredentialManager")
+
+
+@dataclass(frozen=True)
+class PatchGroup:
+    label: str
+    version_attr: str
+    expected_version: str
+    identifier: str
+    zip_template: str
+    exec_suffix: str
+    comments: tuple[str, ...]
+    default_stock: Path
+
+
+PATCH_GROUPS = (
+    PatchGroup(
+        label="AppleKeyStore-Tahoe",
+        version_attr="t1_key_store_tahoe_version",
+        expected_version="1.2.0",
+        identifier="com.apple.driver.AppleKeyStore",
+        zip_template="AppleKeyStore-Tahoe-v{version}.zip",
+        exec_suffix="/Contents/MacOS/AppleKeyStore",
+        comments=AKS_PATCH_COMMENTS,
+        default_stock=DEFAULT_STOCK_AKS,
+    ),
+    PatchGroup(
+        label="AppleCredentialManager",
+        version_attr="t1_credential_version",
+        expected_version="1.0.0",
+        identifier="com.apple.driver.AppleCredentialManager",
+        zip_template="AppleCredentialManager-v{version}.zip",
+        exec_suffix="/Contents/MacOS/AppleCredentialManager",
+        comments=ACM_PATCH_COMMENTS,
+        default_stock=DEFAULT_STOCK_ACM,
+    ),
+)
 
 
 def _extract_x86_64_slice(raw: bytes) -> bytes:
@@ -43,19 +85,19 @@ def _extract_x86_64_slice(raw: bytes) -> bytes:
     return raw
 
 
-def _read_aks_version(root: Path) -> str:
+def _read_constant_str(root: Path, attr_name: str) -> str:
     const_path = root / "bridgepatcher" / "constants.py"
     tree = ast.parse(const_path.read_text(encoding="utf-8"), filename=str(const_path))
     for node in ast.walk(tree):
-        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute) and node.target.attr == "t1_key_store_tahoe_version":
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Attribute) and node.target.attr == attr_name:
             if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                 return node.value.value
         elif isinstance(node, ast.Assign):
             for target in node.targets:
-                if isinstance(target, ast.Attribute) and target.attr == "t1_key_store_tahoe_version":
+                if isinstance(target, ast.Attribute) and target.attr == attr_name:
                     if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
                         return node.value.value
-    raise RuntimeError("Could not find t1_key_store_tahoe_version in bridgepatcher/constants.py")
+    raise RuntimeError(f"Could not find {attr_name} in bridgepatcher/constants.py")
 
 
 def find_masked_matches(blob: bytes, pattern: bytes, mask: bytes) -> list[int]:
@@ -101,43 +143,44 @@ def find_masked_matches(blob: bytes, pattern: bytes, mask: bytes) -> list[int]:
     return matches
 
 
-def verify_root(root: Path, stock_aks: Path | None = None) -> list[str]:
+def _verify_group(
+    root: Path,
+    all_patches: list[dict],
+    misc_src: str,
+    misc_rel: Path,
+    group: PatchGroup,
+    stock_override: Path | None,
+) -> list[str]:
     errors: list[str] = []
-    version = _read_aks_version(root)
-    if version != "1.2.0":
-        print(f"Skipping AppleKeyStore-Tahoe 1.2.0 patch binary check: bundled AppleKeyStore-Tahoe is {version}")
+    version = _read_constant_str(root, group.version_attr)
+    if version != group.expected_version:
+        print(f"Skipping {group.label} {group.expected_version} patch binary check: bundled version is {version}")
         return []
 
-    cfg_path = root / "payloads" / "Config" / "config.plist"
-    cfg = plistlib.loads(cfg_path.read_bytes())
-    all_patches = [p for p in cfg.get("Kernel", {}).get("Patch", []) if isinstance(p, dict)]
-
-    misc_path = root / "bridgepatcher" / "efi_builder" / "misc.py"
-    misc_src = misc_path.read_text(encoding="utf-8")
-    for comment in PATCH_COMMENTS:
+    for comment in group.comments:
         if comment not in misc_src:
-            errors.append(f"'{comment}' missing from {misc_path.relative_to(root)}")
+            errors.append(f"'{comment}' missing from {misc_rel}")
 
-    zip_path = root / "payloads" / "Kexts" / "Misc" / f"AppleKeyStore-Tahoe-v{version}.zip"
+    zip_path = root / "payloads" / "Kexts" / "Misc" / group.zip_template.format(version=version)
     if not zip_path.is_file():
-        return [f"Missing bundled kext archive: {zip_path.relative_to(root)}"]
+        return errors + [f"Missing bundled kext archive: {zip_path.relative_to(root)}"]
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         exec_members = [
             n for n in zf.namelist()
-            if n.endswith("/Contents/MacOS/AppleKeyStore") and not n.startswith("__MACOSX/")
+            if n.endswith(group.exec_suffix) and not n.startswith("__MACOSX/")
         ]
         if len(exec_members) != 1:
-            return [f"Expected 1 AppleKeyStore Mach-O in {zip_path.name}, found {exec_members}"]
+            return errors + [f"Expected 1 Mach-O matching *{group.exec_suffix} in {zip_path.name}, found {exec_members}"]
         bundled_bin = _extract_x86_64_slice(zf.read(exec_members[0]))
 
-    stock_path = stock_aks or (DEFAULT_STOCK_AKS if DEFAULT_STOCK_AKS.is_file() else None)
+    stock_path = stock_override or (group.default_stock if group.default_stock.is_file() else None)
     stock_bin = _extract_x86_64_slice(stock_path.read_bytes()) if stock_path and stock_path.is_file() else None
 
     patched_bin = bytearray(bundled_bin)
     matched_spans: list[tuple[int, int, str]] = []
 
-    for comment in PATCH_COMMENTS:
+    for comment in group.comments:
         entries = [p for p in all_patches if p.get("Comment") == comment]
         if len(entries) != 1:
             errors.append(f"Expected exactly 1 '{comment}' Kernel -> Patch entry, found {len(entries)}")
@@ -146,8 +189,8 @@ def verify_root(root: Path, stock_aks: Path | None = None) -> list[str]:
         patch = entries[0]
         if patch.get("Enabled") is not False:
             errors.append(f"'{comment}': template config.plist entry must keep Enabled=False")
-        if patch.get("Identifier") != "com.apple.driver.AppleKeyStore":
-            errors.append(f"'{comment}': unexpected Identifier {patch.get('Identifier')!r}")
+        if patch.get("Identifier") != group.identifier:
+            errors.append(f"'{comment}': unexpected Identifier {patch.get('Identifier')!r} (expected {group.identifier!r})")
         if patch.get("MinKernel") != "25.0.0":
             errors.append(f"'{comment}': unexpected MinKernel {patch.get('MinKernel')!r} (expected '25.0.0')")
         if patch.get("Count") != 1:
@@ -163,6 +206,12 @@ def verify_root(root: Path, stock_aks: Path | None = None) -> list[str]:
                 f"'{comment}': Find/Mask/Replace/ReplaceMask lengths must be non-empty and equal "
                 f"({len(find_bytes)}, {len(mask_bytes)}, {len(repl_bytes)}, {len(rmask_bytes)})"
             )
+            continue
+        if any((f & ~m) != 0 for f, m in zip(find_bytes, mask_bytes)):
+            errors.append(f"'{comment}': Find has non-zero bits outside active Mask (rejected by ocvalidate)")
+            continue
+        if any((r & ~rm) != 0 for r, rm in zip(repl_bytes, rmask_bytes)):
+            errors.append(f"'{comment}': Replace has non-zero bits outside active ReplaceMask (rejected by ocvalidate)")
             continue
 
         # Match against sequential patched image so earlier patches cannot break later entries
@@ -198,14 +247,42 @@ def verify_root(root: Path, stock_aks: Path | None = None) -> list[str]:
     return errors
 
 
+def verify_root(
+    root: Path,
+    stock_aks: Path | None = None,
+    stock_acm: Path | None = None,
+) -> list[str]:
+    cfg_path = root / "payloads" / "Config" / "config.plist"
+    cfg = plistlib.loads(cfg_path.read_bytes())
+    all_patches = [p for p in cfg.get("Kernel", {}).get("Patch", []) if isinstance(p, dict)]
+
+    misc_path = root / "bridgepatcher" / "efi_builder" / "misc.py"
+    misc_src = misc_path.read_text(encoding="utf-8")
+    misc_rel = misc_path.relative_to(root)
+
+    stock_overrides = {
+        "com.apple.driver.AppleKeyStore": stock_aks,
+        "com.apple.driver.AppleCredentialManager": stock_acm,
+    }
+    errors: list[str] = []
+    for group in PATCH_GROUPS:
+        errors.extend(_verify_group(root, all_patches, misc_src, misc_rel, group, stock_overrides.get(group.identifier)))
+    return errors
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--root", type=Path, default=Path("."))
     ap.add_argument("--stock-aks", type=Path, help="Optional stock macOS AppleKeyStore Mach-O to verify 0 matches")
+    ap.add_argument("--stock-acm", type=Path, help="Optional stock macOS AppleCredentialManager Mach-O to verify 0 matches")
     args = ap.parse_args()
 
     try:
-        errors = verify_root(args.root.resolve(), args.stock_aks.resolve() if args.stock_aks else None)
+        errors = verify_root(
+            args.root.resolve(),
+            args.stock_aks.resolve() if args.stock_aks else None,
+            args.stock_acm.resolve() if args.stock_acm else None,
+        )
     except Exception as error:
         print(f"::error::check_t1_aks_patch failed: {error}", file=sys.stderr)
         return 2

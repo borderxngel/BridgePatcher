@@ -492,6 +492,22 @@ class BuildMiscellaneous:
                             enabled_count += 1
                     if enabled_count:
                         logging.info(f"- Enabled {enabled_count} AppleKeyStore-Tahoe 1.2.0 compatibility patches")
+
+                # AppleCredentialManager 1.0.0 (Ventura 13.6 base) intercepts cmd(40)/cmd(41) locally in
+                # T208Emu_InterceptCommand and rejects parameter type 0x0e (transport encryption version,
+                # 1 byte) in _checkParameter() with -3. macOS 26 LACACMHelper attaches param 0x0e on
+                # setData:type:encoded:error:, causing setCredential:type:-5 to fail (-3) after MKB
+                # password verification succeeds. Accept 1-byte param 0x0e to match stock macOS 26 ACM.
+                if touch_id_on_tahoe and self.constants.t1_credential_version == "1.0.0":
+                    self.config.setdefault("Kernel", {}).setdefault("Patch", [])
+                    acm_patch = builder.get_item_by_kv(
+                        self.config["Kernel"]["Patch"],
+                        "Comment",
+                        "Allow AppleCredentialManager 1.0.0 Tahoe param 0x0e (transport encryption version)",
+                    )
+                    if acm_patch:
+                        acm_patch["Enabled"] = True
+                        logging.info("- Enabled AppleCredentialManager 1.0.0 Tahoe param 0x0e compatibility patch")
             except Exception as e:
                 logging.error(f"CRITICAL: Failed to configure T1 Security Chip: {e}")
                 logging.exception("Stack Trace:")

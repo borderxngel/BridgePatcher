@@ -1,10 +1,11 @@
-name: Check T1 AppleKeyStore-Tahoe patch
+name: Check T1 Tahoe kext patches
 
 on:
   pull_request:
     paths:
       - "payloads/Config/config.plist"
       - "payloads/Kexts/Misc/AppleKeyStore-Tahoe-*"
+      - "payloads/Kexts/Misc/AppleCredentialManager-*"
       - "bridgepatcher/constants.py"
       - "bridgepatcher/efi_builder/misc.py"
       - ".github/scripts/check_t1_aks_patch.py"
@@ -14,6 +15,7 @@ on:
     paths:
       - "payloads/Config/config.plist"
       - "payloads/Kexts/Misc/AppleKeyStore-Tahoe-*"
+      - "payloads/Kexts/Misc/AppleCredentialManager-*"
       - "bridgepatcher/constants.py"
       - "bridgepatcher/efi_builder/misc.py"
       - ".github/scripts/check_t1_aks_patch.py"
@@ -28,7 +30,7 @@ concurrency:
 
 jobs:
   check:
-    name: Verify AppleKeyStore-Tahoe Class C patch
+    name: Verify T1 Tahoe kext patches
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -39,5 +41,5 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Verify Kernel -> Patch matches bundled AppleKeyStore-Tahoe once
+      - name: Verify Kernel -> Patch entries match bundled T1 kexts once
         run: python3 -I .github/scripts/check_t1_aks_patch.py --root .
