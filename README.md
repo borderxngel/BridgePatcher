@@ -197,8 +197,8 @@ reword them freely.
 * [herb2k](https://github.com/herb2k)
     * [Class C handle/selector research and fix analysis](https://github.com/herb2k/DASDBypass) for `AppleKeyStore-Tahoe` on macOS 26 Tahoe
     * work on kexts: AppleALC, T2TahoeFixup, T2WLANInjector, T2WLANHashstore
-    * work on model detection and hardware data
-    * work on macOS installer handling
+    * work on model detection and hardware data: T2: add verified BCM4377b (C-4377__s-B3) Wi-Fi manifest and enable models; T2: support multi-revision BCM4355 Wi-Fi firmware manifests (Sonoma + Monterey)
+    * work on macOS installer handling: sucatalog: restore CatalogVersion.BIG_SUR_LEGACY (10.16)
 <!-- credit-autofix: new contributors are added above this line -->
 
 ### Dortania's OpenCore Legacy Patcher
