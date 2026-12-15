@@ -407,7 +407,7 @@ RECIPE_FILES = {compliance.LICENSE_PATH, compliance.README_PATH, compliance.DOCS
                 "THIRD-PARTY-NOTICES.txt", "licenses/kexts.json"}
 RECIPE_FILE_RE = re.compile(r"licenses/[A-Za-z0-9._-]+\.(txt|md)")
 MAX_LEARNED = 3          # new recipes per run
-MAX_RECIPE_LINES = 60    # lines one recipe may change
+MAX_RECIPE_LINES = 1000  # lines one recipe may change
 # Findings the bot learns from: those of the local checks, and of the audits whose findings no
 # built-in action handles (Credit auto-fix handles the Credit guard's)
 LEARN_FROM_AUDITS = ("License Guard", "Attribution guard")
