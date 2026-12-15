@@ -14,7 +14,11 @@ name: License & attribution reports
 #   4. when it's real, acts:
 #        - BridgePatcher: fixes what can be fixed mechanically (Dortania's license text, the README
 #          acknowledgement, THIRD-PARTY-NOTICES.txt) in one pull request for a human to review,
-#          starts Credit auto-fix for missing credits, labels the rest `needs-maintainer`
+#          starts Credit auto-fix for missing credits. A finding no built-in fix handles gets a fix
+#          recipe from .github/license-fix-recipes.json, or the bot learns a new one with Gemini (data:
+#          a regex for the finding and text edits in a few allowed files, never code or .github/),
+#          kept only if re-running the check proves it; new recipes go into the same PR for review and
+#          are used on their own once merged. The rest is labelled `needs-maintainer`
 #        - another repository: posts the license notice on it (needs TYPOSQUAT_PAT, once per copy)
 #   5. edits its comment into the result and labels the issue. A report the checks disprove is closed
 #      with that evidence (only when the thread is the report and every claim is one the checks cover);
