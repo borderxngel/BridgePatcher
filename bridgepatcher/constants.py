@@ -153,9 +153,9 @@ class Constants:
 
         ## T2TahoeFixup (open-source clean-room implementation)
         ## https://github.com/cook0001/T2TahoeFixup
-        self.t2tahoefixup_version:       str = "1.1.9"  #      T2TahoeFixup
-        self.t2wlaninjector_version:     str = "1.1.9"  #      T2WLANInjector (SSV-safe T2 Wi-Fi PCI injector)
-        self.t2wlanhashstore_version:    str = "1.1.9"  #      T2WLANHashstore (SSV-safe T2 Wi-Fi SHA-256 hashstore)
+        self.t2tahoefixup_version:       str = "1.2.0"  #      T2TahoeFixup
+        self.t2wlaninjector_version:     str = "1.2.0"  #      T2WLANInjector (SSV-safe T2 Wi-Fi PCI injector)
+        self.t2wlanhashstore_version:    str = "1.2.0"  #      T2WLANHashstore (SSV-safe T2 Wi-Fi SHA-256 hashstore)
 
         ## laobamac
         ## https://github.com/laobamac/SimpleHDA
@@ -313,7 +313,7 @@ class Constants:
 
         ## NVRAM Settings
         self.verbose_debug: bool = False  # -v
-        self.power_button_nmi: bool = False  # debug=0x8104, a short power button press triggers an NMI panic
+        self.power_button_nmi: bool = False  # debug=0x8104 (0x108104 on T2), a short power button press triggers an NMI panic
 
         ## SMBIOS Settings
         self.serial_settings:     str  = "None"  #    Set SMBIOS level used
