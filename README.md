@@ -195,7 +195,7 @@ reword them freely.
     * work on CI workflows and repository automation
     * work on kexts: AppleALC, T2TahoeFixup, T2WLANInjector, T2WLANHashstore
     * work on model detection and hardware data
-    * work on macOS installer handling
+    * work on macOS installer handling: sucatalog: restore CatalogVersion.BIG_SUR_LEGACY (10.16)
 <!-- credit-autofix: new contributors are added above this line -->
 
 ### Dortania's OpenCore Legacy Patcher
