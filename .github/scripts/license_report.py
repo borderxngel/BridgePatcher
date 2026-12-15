@@ -834,17 +834,27 @@ def skip(reason):
 
 
 def asked_before(kind, target):
-    """Whether the bot already commented in this thread (e.g. a reopened issue it already asked about)."""
-    if kind != "issue" or not target.get("number"):
+    """Whether the bot already commented in this thread (asked for details or checked it)."""
+    if not target.get("number"):
         return False
-    comments = try_api("GET", f"/repos/{REPO}/issues/{target['number']}/comments?per_page=100") or []
-    return any(MARKER in (c.get("body") or "") for c in comments)
+    try:
+        return bot.already_answered(kind, target, MARKER)
+    except RuntimeError as e:
+        print(f"::warning::{e}")
+        return False
 
 
-def ask_for_details(kind, target, reason):
+def thread_labels():
+    thread = bot.EVENT.get("issue") or bot.EVENT.get("discussion") or {}
+    return {lab.get("name") for lab in thread.get("labels") or []}
+
+
+def ask_for_details(kind, target, reason, thread_report):
     """The thread itself is meant as a report but names no claim: ask for one instead of ending silently.
-    Only for the thread's opening post, never for a comment somewhere else."""
-    if bot.EVENT_NAME not in ("issues", "discussion") or asked_before(kind, target):
+    Only when the thread is the report (its opening post, or a comment in a thread whose title and text
+    are the report), once per thread; never for a passing mention in someone else's thread."""
+    opening = bot.EVENT_NAME in ("issues", "discussion")
+    if not (opening or thread_report) or asked_before(kind, target):
         skip(reason)
         return
     say(kind, target, NEED_DETAILS)
@@ -883,14 +893,24 @@ def main():
         skip("the thread is closed (write /license-check to check it anyway)")
         return
     report = f"{context}\n\nLatest post:\n{text}".strip() if context else text
+    # A comment counts when it is about a violation itself, or when its thread is the report (title
+    # and text) and the bot hasn't handled the thread yet or is waiting for the details it asked for
+    thread_report = bool(context and TOPIC.search(context) and PROBLEM.search(context))
+    awaiting = LABEL_INFO in thread_labels()
     if not forced and not (TOPIC.search(text) and PROBLEM.search(text)):
-        skip("the post isn't about a license or attribution violation")
-        return
+        if not thread_report:
+            skip("the post isn't about a license or attribution violation")
+            return
+        if not awaiting and asked_before(kind, target):
+            skip(f"a comment in a report thread the bot already handled (write {COMMAND} to check it again)")
+            return
     is_report, direction, checkable, repos, claims = classify(report)
     if not (is_report or forced):
         ask_for_details(kind, target, "the post mentions a license or attribution violation, but makes no "
-                                      "specific claim that can be checked")
+                                      "specific claim that can be checked", thread_report)
         return
+    if awaiting and kind == "issue" and not DRY_RUN:
+        try_api("DELETE", f"/repos/{REPO}/issues/{target['number']}/labels/{LABEL_INFO}")
     if direction == "unclear":
         direction = "copy" if [r for r in mentioned_repos(report, bare=False) if not is_ours(r)] else "bridgepatcher"
     if direction == "copy" and not repos:
@@ -918,7 +938,7 @@ def main():
         lines += ["", "The checks found nothing, but the report also claims something they don't cover."]
     # Only a thread that IS the report is closed, never an unrelated issue someone commented on
     closing = verdict == "rejected" and target.get("number") and not target.get("closed") and (
-        bot.EVENT_NAME in ("issues", "discussion") or bot.EVENT_NAME == "workflow_dispatch")
+        bot.EVENT_NAME in ("issues", "discussion", "workflow_dispatch") or thread_report)
     say(kind, target, result_comment(verdict, claims, lines, direction, closing), handle)
     if closing:
         set_state(kind, target, closed=True)
