@@ -189,7 +189,7 @@ class BuildMiscellaneous:
 
     def _cpu_friend_handling(self) -> None:
         """CPUFriend Handler."""
-        if self.constants.allow_oc_everywhere is False and self.model not in model_array.NoCPUFriendData and self.constants.disallow_cpufriend is False and self.constants.serial_settings != "None":
+        if support.smbios_spoof_active(self.model, self.constants) and self.model not in model_array.NoCPUFriendData and self.constants.disallow_cpufriend is False:
             support.BuildSupport(self.model, self.constants, self.config).enable_kext(
                 "CPUFriend.kext", self.constants.cpufriend_version, self.constants.cpufriend_path
             )
@@ -508,11 +508,7 @@ class BuildMiscellaneous:
             # needs WhateverGreen's -igfxvesa installer workaround. Authentic-SMBIOS T2 Macs
             # run stock macOS Intel/AMD drivers natively, and WhateverGreen + igfxonln=1 caused
             # TB3 dock secondary-display freezes on MacBookPro15,1 (#1037).
-            will_spoof_smbios = (
-                self.constants.serial_settings != "None"
-                and (self.constants.allow_oc_everywhere is False or self.constants.allow_native_spoofs is True)
-                and self.constants.detected_os >= os_data.os_data.sonoma
-            )
+            will_spoof_smbios = support.smbios_spoof_active(self.model, self.constants)
             has_agdp_override = any(
                 k.get("BundlePath") == "AGDP-Override.kext" and k.get("Enabled") is True
                 for k in self.config.get("Kernel", {}).get("Add", [])
