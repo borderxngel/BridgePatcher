@@ -35,6 +35,21 @@ doing its job or crash the Mac at shutdown/restart:
   shutdown-fix-steps      Arguments runs only some of the pre-shutdown steps
   shutdown-fix-unknown-arg  Arguments has a flag the driver silently ignores
 
+T2TahoeFixup.kext (github.com/cook0001/T2TahoeFixup) hooks the T2's credential
+manager, which talks to the SEP. The check looks for builds where it can get the
+keystore stuck or panic the Mac (which then halts until a forced power-off):
+
+  t2tahoefixup-acm-fallback  boot-args turn on -t2acmfallback (without
+                             -t2noacmfix): AppleCredentialManager leaves the SEP's
+                             power management, a test-only setting
+  t2tahoefixup-kernel-range  the kext can load before macOS Tahoe (MinKernel
+                             below 25.0.0); there older versions hung AppleKeyStore
+  t2tahoefixup-known-panic   the EFI ships a version with a known kernel panic
+
+Memory errors in T2TahoeFixup's code are covered by check_t2tahoefixup_panics.py,
+and its board lists by check_t2tahoefixup.py. Bugs in the kext itself have to be
+fixed in cook0001/T2TahoeFixup.
+
 The binary checks run on the copy in the built EFI and, with --upstream-zip, on
 the latest cook0001/T2-Drivers release (downloaded and verified by the
 workflow), so bugs show up before the driver is added. Bugs in the driver
@@ -45,6 +60,7 @@ model (off macOS with the same inert stubs) for these option sets:
 
   default           what a user gets without touching any setting
   debug-options     verbose boot, power button NMI and debug kexts all on
+  installer-workaround  the T2 Installer Workaround on (adds T2TahoeFixup boot-args)
 
 Usage:
   check_shutdown_panics.py --root DIR [--baseline DIR] --json OUT [--summary OUT.md]
@@ -58,6 +74,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import struct
 import subprocess
 import sys
@@ -66,7 +83,7 @@ import time
 import zipfile
 from pathlib import Path, PurePosixPath
 
-CASES = ["default", "debug-options"]
+CASES = ["default", "debug-options", "installer-workaround"]
 
 APPLE_NVRAM_UUID = "7C436110-AB2A-4BBB-A880-FE41995C9F82"
 DB_REBOOT_ALWAYS = 0x100000
@@ -87,6 +104,18 @@ RUNTIME_SECTION_ALIGNMENT  = 0x1000
 IMAGE_SCN_MEM_EXECUTE      = 0x20000000
 IMAGE_SCN_MEM_WRITE        = 0x80000000
 MAX_DRIVER_SIZE            = 16 * 1024 * 1024
+
+T2TAHOEFIXUP     = "T2TahoeFixup.kext"
+TAHOE_KERNEL     = 25  # Darwin 25 = macOS 26 Tahoe
+# T2TahoeFixup releases with a known kernel panic (see CHANGELOG.md)
+T2TAHOEFIXUP_PANIC_VERSIONS = {
+    "1.0.26": "its AppleImage4 hooks use the wrong signature and write into AppleImage4's memory, which can "
+              "break Cryptex and AMFI checks",
+    "1.1.7":  "the down-level Safari Cryptex that Safari 27.2 stages panics the next boot (BORD: 13, "
+              "ignite() returned 80)",
+    "1.1.8":  "the down-level Safari Cryptex that Safari 27.2 stages panics the next boot (BORD: 13, "
+              "ignite() returned 80)",
+}
 
 WORKER_TIMEOUT = 30 * 60
 
@@ -213,6 +242,46 @@ def _check_shutdown_fix_entry(case: str, model: str, entry: dict) -> list:
     return problems
 
 
+def _darwin_major(version: str) -> int:
+    try:
+        return int(str(version or "0").split(".")[0])
+    except ValueError:
+        return 0
+
+
+def _check_t2tahoefixup(case: str, model: str, config: dict, boot_args: str, kexts_dir: Path) -> list:
+    problems = []
+    tokens = boot_args.split()
+    if "-t2acmfallback" in tokens and "-t2noacmfix" not in tokens:
+        problems.append(_problem(case, model, "t2tahoefixup-acm-fallback",
+            "boot-args has -t2acmfallback: T2TahoeFixup then takes AppleCredentialManager out of the SEP's power "
+            "management (shouldJoinPMtreeOnSEPManager returns false), so the SEP isn't powered down in step with "
+            "the credential manager - a test-only setting that can leave the keystore stuck ('sks request timeout')"))
+
+    if case != "default":
+        return problems  # the kext entry doesn't depend on the debug options or the workaround
+
+    entry = next((k for k in config.get("Kernel", {}).get("Add", [])
+                  if isinstance(k, dict) and k.get("BundlePath") == T2TAHOEFIXUP and k.get("Enabled") is True), None)
+    if entry is None:
+        return problems
+    if _darwin_major(entry.get("MinKernel")) < TAHOE_KERNEL:
+        problems.append(_problem(case, model, "t2tahoefixup-kernel-range",
+            f"{T2TAHOEFIXUP} has MinKernel '{entry.get('MinKernel', '')}', so OpenCore also loads it on macOS before "
+            "Tahoe (Darwin 25). There older versions hung AppleKeyStore or panicked T2 Macs that run those versions "
+            "natively; set MinKernel to 25.0.0 instead of relying on the kext's own check"))
+
+    info_plist = kexts_dir / T2TAHOEFIXUP / "Contents" / "Info.plist"
+    if info_plist.is_file():
+        with info_plist.open("rb") as f:
+            version = str(plistlib.load(f).get("CFBundleShortVersionString", ""))
+        if version in T2TAHOEFIXUP_PANIC_VERSIONS:
+            problems.append(_problem(case, model, "t2tahoefixup-known-panic",
+                f"{T2TAHOEFIXUP} {version} is in the EFI: {T2TAHOEFIXUP_PANIC_VERSIONS[version]}. A panic halts "
+                "until a forced power-off, which wedges the keystore. Ship a fixed cook0001/T2TahoeFixup release"))
+    return problems
+
+
 def _load_order(drivers: list) -> list:
     # OpenCore starts LoadEarly drivers first, then the rest, each in list order
     return ([d.get("Path") for d in drivers if d.get("LoadEarly") is True] +
@@ -228,6 +297,8 @@ def _check_config(case: str, model: str, config: dict, drivers_dir: Path) -> lis
             f"boot-args has debug={value} without DB_REBOOT_ALWAYS (0x100000): with SIP at 0x0803 every panic "
             "halts until a forced power-off, which wedges the T2 keystore so the next boot panics with "
             "'sks request timeout' as well"))
+
+    problems.extend(_check_t2tahoefixup(case, model, config, boot_args, drivers_dir.parent / "Kexts"))
 
     if case != "default":
         return problems  # the driver list doesn't depend on the debug options
@@ -289,6 +360,8 @@ def _worker(root: str, case: str, out_path: str) -> None:
             c.verbose_debug = True
             c.power_button_nmi = True
             c.kext_debug = True
+        elif case == "installer-workaround":
+            c.t2_installer_workaround = True
 
         efi = Path(c.opencore_release_folder) / "EFI" / "OC"
         config_path = efi / "config.plist"
