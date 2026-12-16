@@ -1,6 +1,6 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
 ## 4.0.0.2008000 - 4.0.0 beta 8
-This rekease:
+This release:
 - fixes an issue where Verbose Mode was enabled by default on T2 Macs, even when the UI said it was off. Users can still go to OpenCore > Debug and enable Verbose Mode from there. thx @albert-steinhof and @borderxngel
 - removes the T2 Workaround option as it's no longer needed
 - 
