@@ -462,8 +462,11 @@ class OCSettingsFrame(wx.Frame):
                     "value": self.constants.showpicker,
                     "variable": "showpicker",
                     "description": [
-                        "When disabled, users can hold ESC to",
-                        "show picker in the firmware.",
+                        "When disabled, users can hold 0 (Zero)",
+                        "to show picker (e.g. on Touch Bar",
+                        "Macs without a physical ESC), or ESC.",
+                        "Option works only after selecting",
+                        "EFI Boot in Apple's boot menu.",
                         "Disable this to not show the",
                         "boot picker every time you",
                         "boot into OpenCore"
