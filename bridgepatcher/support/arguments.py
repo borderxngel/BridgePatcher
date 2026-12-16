@@ -363,7 +363,8 @@ If you plan to create the USB for another machine, please select the "Change Mod
             logging.info("- Set verbose configuration")
             self.constants.verbose_debug = True
         else:
-            self.constants.verbose_debug = False  # Override Defaults detected
+            # Override Defaults detected, but keep the T2 default (verbose on, see defaults.py)
+            self.constants.verbose_debug = utilities.is_t2_mac(self.constants.custom_model or self.constants.computer.real_model)
 
         if self.args.debug_oc:
             logging.info("- Set OpenCore DEBUG configuration")
