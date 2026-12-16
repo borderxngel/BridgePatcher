@@ -14,7 +14,7 @@ run instead of one per notice.
 | `ask-for-versions.js`, `ask-for-mac-model.js`, `ask-for-hackintosh-specs.js` | Ask for missing details and remove the request once they're added |
 | `old-alpha.js` | Asks people on alpha 18 or older to update first |
 | `applekeystore-timeout.js`, `safari-cryptex-panic.js` | Notices for the AppleKeyStore timeout and the Safari 27.2 panic (checks in `.github/scripts`) |
-| `where.js` | Answers `/where <something>` and "where can I find ...?" questions |
+| `where.js` | Answers `/where <something>`, "where can I find ...?" and "how do I turn on ...?" questions with step-by-step instructions |
 
 The T2 status bot runs as a second job in the same workflow.
 
@@ -58,18 +58,38 @@ Optional fields:
 | `labels`, `label_style` | none | Labels to add (issues only), e.g. `{"color": "D93F0B", "description": "..."}` |
 | `close` | `false` | Close the issue as "not planned" |
 | `version_found`, `version_missing` | empty | Text for `{version_text}` (`{version}` works inside `version_found`) |
+| `reply_de` | none | German reply, used when the question is in German |
+| `unless_notices` | none | Skip when one of these notices applies anyway (`applekeystore`, `safari`) |
 
 Placeholders in `reply`: `{login}` (who triggered it), `{author}` (thread author),
 `{version}`, `{version_text}`, `{releases}`, `{latest}`, `{repo}`.
 
-## `/where`
+## Language
+
+Questions in German get German answers: the `/where` and how-to answers, and
+known-issues entries that have a `reply_de`. Names of windows, tabs, settings
+and buttons stay in English, because that's what the app shows.
+
+## `/where` and how-to questions
 
 Anyone can comment `/where <something>` in an issue or discussion, for example
-`/where verbose`, `/where auto updates` or `/where build_efi`. The answer lists
-the window, tab and section, the description shown in the app, and a link to
-the source line. Questions like "where can I find the boot picker option?" or
-"Wo finde ich die Update-Einstellungen?" are answered on their own when a
-setting or button matches clearly.
+`/where verbose`, `/where auto updates` or `/where build_efi`. Questions like
+"How do I turn on verbose mode?", "Where can I find the boot picker option?",
+"Wie aktiviere ich Verbose?" or "Wo finde ich die Update-Einstellungen?" are
+answered on their own when a setting or button matches clearly.
+
+The answer names the window, tab and section and the description shown in the
+app, then gives the steps: what to open, what to tick, pick or click (untick
+for "how do I turn off ..."), and what happens afterwards, for example that
+OpenCore settings only take effect after **Install OpenCore** and a restart.
+Those "afterwards" texts are in `AFTER_CHANGE` and `BUTTON_AFTER` in the index
+script, in English and German. Other words people use for a setting ("boot
+text instead of the Apple logo" for Verbose, "build OpenCore" for Install
+OpenCore) are in `ALIASES` there.
+
+Questions about things outside the app, like resetting NVRAM or the boot menu
+keys, are entries in `known-issues.json`. When one of them answers, the how-to
+search stays quiet.
 
 The index comes from [`self_service_index.py`](../scripts/self_service_index.py),
 which reads the GUI code with `ast` on every run. New settings in the Settings,

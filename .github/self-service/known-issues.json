@@ -199,6 +199,96 @@
         "deprecated-api",
         "needs-upgrade"
       ]
+    },
+    {
+      "id": "reset-nvram",
+      "title": "How to reset NVRAM",
+      "skip_labels": [
+        "bot-ignore"
+      ],
+      "match": {
+        "all": [
+          {
+            "regex": "\\b(?:how\\s+(?:do|can|could|should|would|to)|wie\\s+(?:\\w+\\s+)?(?:ich|man)|wie\\s+geht)\\b"
+          },
+          {
+            "regex": "\\b(?:reset|clear|zurücksetzen|zurückzusetzen|zurücksetze|setze[^?\\n]{0,30}zurück|resett\\w*|lösch\\w*)\\b[^?\\n]{0,40}\\b(?:nvram|pram)\\b|\\b(?:nvram|pram)\\b[^?\\n]{0,40}\\b(?:reset|clear|zurücksetzen|zurückzusetzen|zurück|resett\\w*|lösch\\w*)"
+          }
+        ]
+      },
+      "once": "person",
+      "reply": [
+        "Hi @{login}, here's how to reset NVRAM on an Intel Mac:",
+        "",
+        "1. Shut down the Mac.",
+        "2. Turn it on and immediately hold <kbd>Option</kbd>-<kbd>Command</kbd>-<kbd>P</kbd>-<kbd>R</kbd> for about 20 seconds, then let go.",
+        "3. If that doesn't work with your keyboard (common on Mac minis and iMacs): hold <kbd>Command</kbd>-<kbd>R</kbd> at power-on to start macOS Recovery, open **Utilities → Terminal** and run `nvram -c`, then restart.",
+        "4. After the reset the Mac may start without OpenCore. Hold <kbd>Option</kbd> at power-on and choose **EFI Boot** to start OpenCore again.",
+        "",
+        "On T2 Macs, don't use **Reset NVRAM** in OpenCore's boot menu: it can't clear the protected keys. Use the native reset above.",
+        "",
+        "_Answered automatically. If you meant something else, just say so._"
+      ],
+      "reply_de": [
+        "Hallo @{login}, so wird der NVRAM auf einem Intel-Mac zurückgesetzt:",
+        "",
+        "1. Den Mac ausschalten.",
+        "2. Einschalten und sofort <kbd>Option</kbd>-<kbd>Befehl</kbd>-<kbd>P</kbd>-<kbd>R</kbd> etwa 20 Sekunden lang gedrückt halten, dann loslassen.",
+        "3. Klappt das mit der Tastatur nicht (häufig bei Mac mini und iMac): Beim Einschalten <kbd>Befehl</kbd>-<kbd>R</kbd> halten, um die macOS-Wiederherstellung zu starten, **Dienstprogramme → Terminal** öffnen, `nvram -c` ausführen und neu starten.",
+        "4. Nach dem Zurücksetzen startet der Mac eventuell ohne OpenCore. Beim Einschalten <kbd>Option</kbd> halten und **EFI Boot** wählen, dann startet OpenCore wieder.",
+        "",
+        "Auf T2-Macs nicht **Reset NVRAM** im OpenCore-Bootmenü verwenden: Es kann die geschützten Schlüssel nicht löschen. Stattdessen wie oben nativ zurücksetzen.",
+        "",
+        "_Automatisch beantwortet. Falls etwas anderes gemeint war, einfach Bescheid geben._"
+      ],
+      "unless_notices": [
+        "applekeystore",
+        "safari"
+      ]
+    },
+    {
+      "id": "boot-menu-keys",
+      "title": "Which key opens the boot menu / OpenCore boot picker",
+      "match": {
+        "all": [
+          {
+            "regex": "\\b(?:which|what|welche[rsmn]?|wie)\\b"
+          },
+          {
+            "any": [
+              {
+                "regex": "\\b(?:key|keys|button|hotkey|shortcut|taste|tasten|tastenkombination)\\b[^?\\n]{0,60}\\b(?:boot|startup|start-up|start)[\\s-]*(?:menu|menü|picker|manager|selector|auswahl)|(?:boot|startup|start-up|start)[\\s-]*(?:menu|menü|picker|manager|selector|auswahl)[^?\\n]{0,60}\\b(?:key|keys|button|hotkey|shortcut|taste|tasten|tastenkombination)\\b"
+              },
+              {
+                "regex": "\\b(?:open|get (?:to|into)|show|reach|access|bring up|öffne\\w*|komme ich (?:in|ins|zum)|aufrufen|anzeigen)\\b[^?\\n]{0,30}\\b(?:boot|startup|start-up|start)[\\s-]*(?:menu|menü|picker|manager|selector|auswahl)|(?:boot|startup|start-up|start)[\\s-]*(?:menu|menü|picker|manager|selector|auswahl)[^?\\n]{0,30}\\b(?:öffne\\w*|aufrufen|anzeigen|open)\\b"
+              }
+            ]
+          }
+        ]
+      },
+      "once": "person",
+      "reply": [
+        "Hi @{login}, these keys work at power-on on an Intel Mac with BridgePatcher:",
+        "",
+        "- <kbd>Option</kbd>: Apple's boot menu. Choose **EFI Boot** there to start OpenCore.",
+        "- OpenCore's boot picker is shown on every boot if **Show OpenCore Boot Picker** is ticked (BridgePatcher → **OpenCore** → **General** tab). If it's off, hold <kbd>Esc</kbd> (or <kbd>0</kbd> on Touch Bar Macs without a physical Esc key) while OpenCore starts.",
+        "- <kbd>Command</kbd>-<kbd>R</kbd>: macOS Recovery, started natively without OpenCore.",
+        "",
+        "After changing **Show OpenCore Boot Picker**, click **Install OpenCore** so the change reaches your Mac.",
+        "",
+        "_Answered automatically. If you meant something else, just say so._"
+      ],
+      "reply_de": [
+        "Hallo @{login}, diese Tasten funktionieren beim Einschalten eines Intel-Macs mit BridgePatcher:",
+        "",
+        "- <kbd>Option</kbd>: Apples Bootmenü. Dort **EFI Boot** wählen, um OpenCore zu starten.",
+        "- Die Bootauswahl von OpenCore erscheint bei jedem Start, wenn **Show OpenCore Boot Picker** angehakt ist (BridgePatcher → **OpenCore** → Tab **General**). Ist die Option aus, beim Start von OpenCore <kbd>Esc</kbd> gedrückt halten (oder <kbd>0</kbd> auf Touch-Bar-Macs ohne echte Esc-Taste).",
+        "- <kbd>Befehl</kbd>-<kbd>R</kbd>: macOS-Wiederherstellung, nativ ohne OpenCore gestartet.",
+        "",
+        "Nach einer Änderung an **Show OpenCore Boot Picker** auf **Install OpenCore** klicken, damit sie auf dem Mac ankommt.",
+        "",
+        "_Automatisch beantwortet. Falls etwas anderes gemeint war, einfach Bescheid geben._"
+      ]
     }
   ]
 }

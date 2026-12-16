@@ -10,9 +10,10 @@ name: Self-service
 # Job "reply" runs the rules in .github/self-service/rules (see the README
 # there). Known issues and questions are plain entries in
 # .github/self-service/known-issues.json, so a new one needs no new workflow.
-# "/where <something>" (and questions like "where can I find ...?") are
-# answered from an index of the patcher's windows, settings and code, built
-# from the source on every run by .github/scripts/self_service_index.py.
+# "/where <something>" and questions like "where can I find ...?" or "how do
+# I turn on verbose mode?" are answered with step-by-step instructions from an
+# index of the patcher's windows, settings and code, built from the source on
+# every run by .github/scripts/self_service_index.py.
 #
 # Job "t2-status" is the T2 status bot (.github/scripts/t2_status_bot.py,
 # Gemini free tier, secret GEMINI_API_KEY). Manual runs only run this job.

@@ -48,13 +48,15 @@ module.exports = async ({ github, context, core }) => {
     knownIssues: readJson(path.join(__dirname, 'known-issues.json')),
   };
 
+  // Shared between rules, e.g. known-issues tells where.js that it already answered
+  const state = {};
   const failed = [];
   for (const name of RULES) {
     const rule = require(`./rules/${name}.js`);
     if (!rule.events.includes(event)) continue;
     core.startGroup(`${rule.name} (${name})`);
     try {
-      await rule.run({ github, context, core, thread, facts, lib, event });
+      await rule.run({ github, context, core, thread, facts, lib, event, state });
     } catch (e) {
       core.error(`${name}: ${e.stack || e.message}`);
       failed.push(name);
