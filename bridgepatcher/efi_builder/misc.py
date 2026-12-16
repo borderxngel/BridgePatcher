@@ -470,6 +470,9 @@ class BuildMiscellaneous:
                 #   (0x148), which has no booted-volume keybag and returns -8 (0xfffffff8).
                 # - sel 0x0c (unlock_bag) and sel 0x0f (change_secret): accept Tahoe's expanded
                 #   5-scalar and 12-scalar inputs while keeping the >= 3 / >= 11 lower bounds.
+                # - sel 0x39 (remote_peer_get_state): pad T1/Ventura 4-key DER dicts (puts/puers/
+                #   pwers/ps) with empty "pub" and zero 3-byte "pkcv" entries required by Tahoe's
+                #   AppleKeyStore.framework decode_peer_state() for Apple Watch Auto Unlock.
                 if touch_id_on_tahoe and self.constants.t1_key_store_tahoe_version == "1.2.0":
                     self.config.setdefault("Kernel", {}).setdefault("Patch", [])
                     aks_patch_comments = (
@@ -479,6 +482,8 @@ class BuildMiscellaneous:
                         "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in change_lock_state to local SKS",
                         "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0c (unlock_bag) Tahoe 5-scalar input",
                         "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0f (change_secret) Tahoe 12-scalar input",
+                        "Pad AppleKeyStore-Tahoe 1.2.0 sel 0x39 (remote_peer_get_state) Tahoe DER hook",
+                        "Pad AppleKeyStore-Tahoe 1.2.0 sel 0x39 (remote_peer_get_state) Tahoe DER helper",
                     )
                     enabled_count = 0
                     for comment in aks_patch_comments:

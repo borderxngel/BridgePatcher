@@ -30,6 +30,8 @@ AKS_PATCH_COMMENTS = (
     "Route AppleKeyStore-Tahoe 1.2.0 booted volume (-6) in change_lock_state to local SKS",
     "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0c (unlock_bag) Tahoe 5-scalar input",
     "Allow AppleKeyStore-Tahoe 1.2.0 sel 0x0f (change_secret) Tahoe 12-scalar input",
+    "Pad AppleKeyStore-Tahoe 1.2.0 sel 0x39 (remote_peer_get_state) Tahoe DER hook",
+    "Pad AppleKeyStore-Tahoe 1.2.0 sel 0x39 (remote_peer_get_state) Tahoe DER helper",
 )
 ACM_PATCH_COMMENTS = (
     "Allow AppleCredentialManager 1.0.0 Tahoe param 0x0e (transport encryption version)",

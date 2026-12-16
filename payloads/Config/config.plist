@@ -2930,6 +2930,66 @@
                     <key>Base</key>
                     <string></string>
                     <key>Comment</key>
+                    <string>Pad AppleKeyStore-Tahoe 1.2.0 sel 0x39 (remote_peer_get_state) Tahoe DER hook</string>
+                    <key>Count</key>
+                    <integer>1</integer>
+                    <key>Enabled</key>
+                    <false/>
+                    <key>Find</key>
+                    <data>SIu9YP///4u1QP///+gAAAAASIXAD4QrOAAASInHSIu1OP///+i5ywUAQYnF6Ro4AAA=</data>
+                    <key>Identifier</key>
+                    <string>com.apple.driver.AppleKeyStore</string>
+                    <key>Limit</key>
+                    <integer>0</integer>
+                    <key>Mask</key>
+                    <data>//////////////////8AAAAA//////////////////////////////////////////8=</data>
+                    <key>MaxKernel</key>
+                    <string></string>
+                    <key>MinKernel</key>
+                    <string>25.0.0</string>
+                    <key>Replace</key>
+                    <data>6YqpAwCQkJCQkJCQkAAAAAAAAAAAD4TqqQMAAAAAAAAAAAAAAAAAAAAAAAAA6dypAwA=</data>
+                    <key>ReplaceMask</key>
+                    <data>/////////////////wAAAAAAAAAA////////AAAAAAAAAAAAAAAAAAAAAAAA//////8=</data>
+                    <key>Skip</key>
+                    <integer>0</integer>
+                </dict>
+                <dict>
+                    <key>Arch</key>
+                    <string>x86_64</string>
+                    <key>Base</key>
+                    <string></string>
+                    <key>Comment</key>
+                    <string>Pad AppleKeyStore-Tahoe 1.2.0 sel 0x39 (remote_peer_get_state) Tahoe DER helper</string>
+                    <key>Count</key>
+                    <integer>1</integer>
+                    <key>Enabled</key>
+                    <false/>
+                    <key>Find</key>
+                    <data>VUiJ5UFXQVZBVFNIg+wQSMdF2AAAAABBvv////+D/wF0MYP/AnRbg/8DD4XpAAAAvwIAAADoYPr//0iJRdBIhcAPhNIAAABIicNIjT0A8gIA61i/AQAAAL7/////MdK5AQAAAOhp8P//SIlF0EiFwA+EowAAAEiJw0iNPeXxAgDrKb8CAAAAvv////8x0rkCAAAA6Drw//9IiUXQSIXAdHg=</data>
+                    <key>Identifier</key>
+                    <string>com.apple.driver.AppleKeyStore</string>
+                    <key>Limit</key>
+                    <integer>0</integer>
+                    <key>Mask</key>
+                    <data>//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8=</data>
+                    <key>MaxKernel</key>
+                    <string></string>
+                    <key>MinKernel</key>
+                    <string>25.0.0</string>
+                    <key>Replace</key>
+                    <data>McDDSIPscEiLvWD///+LtUD///9Ihf90W4P+AnJWg/5ad1GAPzF1TI1G/g+2TwE5wXVBg/4EchWNTv1IifqBOnBrY3Z0Lkj/wv/JdfH8SInySIn+SInnidHzpEiNNSkAAAC5FgAAAPOkgEQkARZIieeNchbpCFb8/0iDxHDpOI78/0iDxHDpNY78/zAHDANwdWIEADALDARwa2N2BAMAAAA=</data>
+                    <key>ReplaceMask</key>
+                    <data>//////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////8=</data>
+                    <key>Skip</key>
+                    <integer>0</integer>
+                </dict>
+                <dict>
+                    <key>Arch</key>
+                    <string>x86_64</string>
+                    <key>Base</key>
+                    <string></string>
+                    <key>Comment</key>
                     <string>Allow AppleCredentialManager 1.0.0 Tahoe param 0x0e (transport encryption version)</string>
                     <key>Count</key>
                     <integer>1</integer>
