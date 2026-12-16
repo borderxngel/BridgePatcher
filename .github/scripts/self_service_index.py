@@ -71,14 +71,14 @@ BUTTON_AFTER = {
     ("gui_oc_settings.py", "Install OpenCore"): {
         "en": [
             "The build starts on its own and builds OpenCore for the model shown.",
-            "When it's done, the disk list opens. Pick the disk, then the partition to install to: normally its EFI partition. "
-            "On T2 Macs whose EFI partition is shared with Windows or Linux, pick a separate FAT32 partition.",
+            ("When it's done, the disk list opens. Pick the disk, then the partition to install to: normally its EFI partition. "
+             "On T2 Macs whose EFI partition is shared with Windows or Linux, pick a separate FAT32 partition."),
             "Restart, hold <kbd>Option</kbd> and choose **EFI Boot**.",
         ],
         "de": [
             "Der Build startet von selbst und erstellt OpenCore für das angezeigte Modell.",
-            "Ist er fertig, öffnet sich die Laufwerksliste. Das Laufwerk wählen, dann die Partition für die Installation: normalerweise dessen EFI-Partition. "
-            "Auf T2-Macs, deren EFI-Partition mit Windows oder Linux geteilt ist, eine eigene FAT32-Partition wählen.",
+            ("Ist er fertig, öffnet sich die Laufwerksliste. Das Laufwerk wählen, dann die Partition für die Installation: normalerweise dessen EFI-Partition. "
+             "Auf T2-Macs, deren EFI-Partition mit Windows oder Linux geteilt ist, eine eigene FAT32-Partition wählen."),
             "Neu starten, <kbd>Option</kbd> gedrückt halten und **EFI Boot** wählen.",
         ],
     },
