@@ -677,10 +677,12 @@ class BuildMiscellaneous:
                 self.config["NVRAM"]["Delete"][APPLE_NVRAM_UUID].append("BridgeOSHardwareModel")
 
             try:
-                logging.info("- Set SIP to fully enabled when booting OpenCore on T2 Macs")
-                self._set_nvram_value(APPLE_NVRAM_UUID, "csr-active-config", binascii.unhexlify("00000000"), overwrite=True)
+                # Taken from the SIP settings; 0x0 (fully enabled) unless the user changed it.
+                t2_sip = support.BuildSupport(self.model, self.constants, self.config).t2_csr_active_config()
+                logging.info(f"- Set SIP on T2 Macs to {hex(int.from_bytes(t2_sip, 'little'))} ({t2_sip.hex()})")
+                self._set_nvram_value(APPLE_NVRAM_UUID, "csr-active-config", t2_sip, overwrite=True)
             except Exception as e:
-                logging.error("Setting SIP to 00000000 failed due to the following error:")
+                logging.error("Setting SIP on T2 Macs failed due to the following error:")
                 logging.exception("Stack Trace:")
                 logging.info("Please try again later.")
                 sys.exit(3)
