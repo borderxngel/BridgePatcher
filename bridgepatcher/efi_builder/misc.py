@@ -20,10 +20,6 @@ from ..datasets import (
 )
 
 _T2_MODELS = set(model_array.T2Macs)
-_T2_DGPU_MODELS = frozenset((
-    "MacBookPro15,1", "MacBookPro15,3", "MacBookPro16,1", "MacBookPro16,4",
-    "iMacPro1,1", "iMac20,1", "iMac20,2", "MacPro7,1",
-))
 
 
 
@@ -557,8 +553,7 @@ class BuildMiscellaneous:
 
             # Match smbios.BuildSMBIOS.set_smbios() (which runs after _build_efi() in build.py):
             # only enable WhateverGreen / agdpmod on T2 Macs when OpenCore will actually spoof
-            # SMBIOS on a Sonoma+ host without AGDP-Override.kext, or when an iGPU-only T2 Mac
-            # needs WhateverGreen's -igfxvesa installer workaround. Authentic-SMBIOS T2 Macs
+            # SMBIOS on a Sonoma+ host without AGDP-Override.kext. Authentic-SMBIOS T2 Macs
             # run stock macOS Intel/AMD drivers natively, and WhateverGreen + igfxonln=1 caused
             # TB3 dock secondary-display freezes on MacBookPro15,1 (#1037).
             will_spoof_smbios = support.smbios_spoof_active(self.model, self.constants)
@@ -566,15 +561,11 @@ class BuildMiscellaneous:
                 k.get("BundlePath") == "AGDP-Override.kext" and k.get("Enabled") is True
                 for k in self.config.get("Kernel", {}).get("Add", [])
             )
-            needs_igfxvesa_workaround = (
-                self.constants.t2_installer_workaround is True
-                and self.model not in _T2_DGPU_MODELS
-            )
 
             # Prerequisite kext checks
             # CryptexFixup is intentionally not forced here: it is only needed for CPUs without AVX2
             # (Ivy Bridge and older) and is already handled by firmware.py. Every T2 Mac has AVX2.
-            if (will_spoof_smbios and not has_agdp_override) or needs_igfxvesa_workaround:
+            if will_spoof_smbios and not has_agdp_override:
                 obj = builder.get_kext_by_bundle_path("WhateverGreen.kext")
                 if not obj or obj.get("Enabled") is not True:
                     logging.info("- Enabling WhateverGreen.kext")
@@ -634,8 +625,7 @@ class BuildMiscellaneous:
                 # -amfipassoff, so it was a no-op.
                 # No igfxfw=2: it makes WhateverGreen force-load Apple's GuC firmware, which genuine
                 # Macs leave disabled (WhateverGreen's author: not beneficial in modern WhateverGreen).
-                # T2 Macs hung at the Apple logo unless the T2 Installer Workaround, which drops it,
-                # was enabled.
+                # T2 Macs hung at the Apple logo with it.
                 # Dropped dead/no-op/counterproductive T2 boot-args (verified against macOS 26.7.3 25G342):
                 # - rddelay=10, -disable_ext_panics, nvme_shutdown_timestamp=0, -oas_skip_attestation:
                 #   absent from Tahoe kernel, boot.efi, KDK kexts, and installer frameworks.
