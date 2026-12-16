@@ -83,6 +83,17 @@ function isOlder(a, b) {
   return false;
 }
 
+// "de" when a text is clearly German, otherwise "en". Counts common words of
+// each language; umlauts and ß count for German.
+const DE_WORDS = /\b(ich|wie|wo|nicht|und|der|die|das|den|dem|ist|mein|meine|meinen|kann|welche|welcher|taste|ein|eine|einen|mit|auf|für|zum|zur|man|bitte|danke|geht|funktioniert|starten|zurücksetzen|aktiviere|finde|komme|bekomme|schalte|wird|habe|hat)\b/gi;
+const EN_WORDS = /\b(i|how|where|the|is|my|and|can|which|key|to|do|does|not|with|on|for|it|please|thanks|works?|start|reset|enable|find|get|turn|have|has)\b/gi;
+function language(text) {
+  const t = text || '';
+  const de = (t.match(DE_WORDS) || []).length + 2 * (t.match(/[äöüß]/gi) || []).length;
+  const en = (t.match(EN_WORDS) || []).length;
+  return de >= 2 && de > en ? 'de' : 'en';
+}
+
 // Keeps text from a user from turning into markup or mentions in a bot comment
 function escapeText(s, max = 300) {
   return String(s ?? '').replace(/[|`<>\[\]\\*_]/g, c => '&#' + c.charCodeAt(0) + ';')
@@ -234,7 +245,7 @@ async function askOrCleanUp(thread, core, { marker, label, lines, reason }) {
 }
 
 module.exports = {
-  askEligible, authorText, askOrCleanUp,
+  askEligible, authorText, askOrCleanUp, language,
   MAINTAINER, section, classifyReport, versionsIn, preferredVersion, isOlder, escapeText, makeThread,
   SECURITY_RE, HACKINTOSH_RE, PROBLEM_RE,
 };

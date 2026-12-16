@@ -23,7 +23,7 @@ wo ist sind finde finden ich kann man die der das den dem des ein eine einen ein
 von zu zum zur gibt es bitte option einstellung einstellungen knopf schalter funktion fenster menü befindet sich
 aktivieren deaktivieren aktiviere deaktiviere ändern ändere stelle schalte ein aus
 einschalten ausschalten anschalten abschalten nutzen benutzen verwenden nutze benutze verwende bekomme mode modus
-mac macs macos macbook imac mini air pro
+mac macs macos macbook imac mini air pro zeige anzeigen
 `.split(/\s+/).filter(Boolean));
 
 // "Where is ...?" and "How do I turn on ...?" questions, English and German.
@@ -35,7 +35,8 @@ const QUESTION_RES = [
   /\bhow\s+(?:do|can|could|should|would)\s+(?:i|you|we|one)\b([^?\n]{0,150})/i,
   /\bhow\s+to\b([^?\n]{0,150})/i,
   /\bwo\s+(?:ist|sind|finde|kann|stelle|schalte|aktiviere|deaktiviere|gibt\s+es|befindet)\b([^?\n]{0,150})/i,
-  /\bwie\s+(?:aktiviere|deaktiviere|schalte|stelle|ändere|nutze|benutze|verwende|bekomme|starte|boote)\s+(?:ich|man)\b([^?\n]{0,150})/i,
+  // German: the verb stays in the group ("installiere ich OpenCore"), the pronoun is a STOP word
+  /\bwie\s+((?:aktiviere|deaktiviere|schalte|stelle|ändere|nutze|benutze|verwende|bekomme|starte|boote|erstelle|installiere|baue|zeige|komme|entferne|mache)\s+(?:ich|man)\b[^?\n]{0,150})/i,
   /\bwie\s+(?:kann|könnte)\s+(?:ich|man)\b([^?\n]{0,150})/i,
 ];
 // The question is about turning something off
@@ -46,10 +47,10 @@ function stem(word) {
   return word.length > 4 && word.endsWith('s') ? word.slice(0, -1) : word;
 }
 
-function tokens(text) {
-  return (text || '')
-    // camelCase and snake_case names count as separate words
-    .replace(/([a-z])([A-Z])/g, '$1 $2')
+// `camel`: split camelCase code names ("AutomaticUpdates"). Not for app
+// names like "OpenCore", which people write as one word.
+function tokens(text, { camel = false } = {}) {
+  return (camel ? (text || '').replace(/([a-z])([A-Z])/g, '$1 $2') : (text || ''))
     .toLowerCase()
     .replace(/\bwi-fi\b/g, 'wifi')
     .split(/[^a-z0-9äöüß]+/)
@@ -61,32 +62,41 @@ function matches(word, list) {
   return list.some(t => t === word || (word.length >= 4 && t.length >= 4 && (t.startsWith(word) || word.startsWith(t))));
 }
 
-// 0..1+: how well an index entry matches the query words. `labelShare` is how
-// much of the label the query names, `unmatched` how many query words matched nothing.
-function score(entry, query, rawQuery) {
-  const label = tokens(entry.label);
-  const desc = tokens(entry.description);
-  const path = tokens(entry.path.join(' '));
-  let points = 0, labelHits = 0, unmatched = 0;
+// How well one name of an entry (its label or an alias) matches the query words
+function scoreName(name, desc, path, query) {
+  let points = 0, hits = 0, unmatched = 0;
   for (const q of query) {
-    if (label.includes(q)) { points += 3; labelHits++; }
-    else if (matches(q, label)) { points += 2; labelHits++; }
+    if (name.includes(q)) { points += 3; hits++; }
+    else if (matches(q, name)) { points += 2; hits++; }
     else if (matches(q, desc)) points += 1;
     else if (matches(q, path)) points += 1;
     else unmatched++;
   }
-  const labelShare = label.length ? label.filter(l => matches(l, query)).length / label.length : 0;
   let result = points / (3 * query.length);
-  // The whole label was named
-  if (label.length && label.every(l => matches(l, query))) result += 0.3;
+  // The whole name was named
+  if (name.length && name.every(l => matches(l, query))) result += 0.3;
+  const share = name.length ? name.filter(l => matches(l, query)).length / name.length : 0;
+  return { result, labelHits: hits, labelShare: share, unmatched };
+}
+
+// 0..1+: how well an index entry matches the query words, by its best name.
+// `labelShare` is how much of that name the query names, `unmatched` how many
+// query words matched nothing.
+function score(entry, query, rawQuery) {
+  const desc = tokens(entry.description);
+  const path = tokens(entry.path.join(' '));
+  const camel = entry.path.length === 0;
+  const names = [entry.label, ...(entry.aliases || [])].map(n => tokens(n, { camel }));
+  const best = names.map(name => scoreName(name, desc, path, query))
+    .sort((a, b) => b.result - a.result || b.labelShare - a.labelShare)[0];
   if (entry.path.length === 0) {
     // An exact code name, e.g. "/where build_efi"; otherwise the app's own
     // windows and settings come before code
     const name = entry.label.split('.').pop().toLowerCase().replace(/^_+/, '');
     const exact = rawQuery.toLowerCase().split(/[^\w.]+/).some(w => w === name || w === entry.label.toLowerCase());
-    result = exact ? result + 1 : result * 0.8;
+    best.result = exact ? best.result + 1 : best.result * 0.8;
   }
-  return { result, labelHits, labelShare, unmatched };
+  return best;
 }
 
 // strict (questions asked without /where): the query has to name at least half
@@ -118,75 +128,120 @@ function quote(rawQuery) {
   return '`' + rawQuery.replace(/[`\r\n]/g, ' ').trim().slice(0, 100) + '`';
 }
 
+// Answer texts. Names in the app (windows, tabs, settings, buttons) stay in
+// English in both languages, since that is what the app shows.
+const TEXT = {
+  en: {
+    mainWindow: 'Main window',
+    openMain: b => `Open BridgePatcher and click ${b} in the main window.`,
+    openTab: (tab, section) => `Open the ${tab} tab${section ? `, section ${section}` : ''}.`,
+    click: b => `Click ${b}.`,
+    tick: (b, warning) => `Tick ${b}${warning ? ' and confirm the warning that appears' : ''}. Untick it again to undo the change.`,
+    untick: b => `Untick ${b}.`,
+    choice: b => `Pick an option under ${b}.`,
+    spin: b => `Set the number next to ${b}.`,
+    notes: { conditional: 'only shown on Macs it applies to', experimental_tab: 'this tab is only shown with **Enable Experimental Features** on (Settings → App)' },
+    note: n => `_Note: ${n}._`,
+    source: 'source',
+    whereTitle: q => `Where to find ${q} in BridgePatcher`,
+    others: 'Other matches:',
+    line: n => `line ${n}`,
+    nothing: q => `🔎 Nothing in BridgePatcher matches ${q}. Try other words, for example the name shown next to the checkbox or button.`,
+    footerAuto: '_Answered automatically from the patcher\'s source. If this isn\'t what you were looking for, just say so; you can also ask again with `/where <what you\'re looking for>`._',
+    footer: '_Found in the patcher\'s source. Settings marked "only shown on Macs it applies to" don\'t appear on every model._',
+  },
+  de: {
+    mainWindow: 'Hauptfenster',
+    openMain: b => `BridgePatcher öffnen und im Hauptfenster auf ${b} klicken.`,
+    openTab: (tab, section) => `Den Tab ${tab} öffnen${section ? `, Abschnitt ${section}` : ''}.`,
+    click: b => `Auf ${b} klicken.`,
+    tick: (b, warning) => `${b} anhaken${warning ? ' und die Warnung bestätigen, die erscheint' : ''}. Zum Rückgängigmachen den Haken wieder entfernen.`,
+    untick: b => `Den Haken bei ${b} entfernen.`,
+    choice: b => `Unter ${b} eine Option wählen.`,
+    spin: b => `Die Zahl neben ${b} einstellen.`,
+    notes: { conditional: 'wird nur auf Macs angezeigt, für die sie gilt', experimental_tab: 'dieser Tab erscheint nur, wenn **Enable Experimental Features** an ist (Settings → App)' },
+    note: n => `_Hinweis: ${n}._`,
+    source: 'Quellcode',
+    whereTitle: q => `Wo ${q} in BridgePatcher zu finden ist`,
+    others: 'Weitere Treffer:',
+    line: n => `Zeile ${n}`,
+    nothing: q => `🔎 In BridgePatcher passt nichts zu ${q}. Andere Wörter versuchen, zum Beispiel den Namen neben dem Häkchen oder Knopf.`,
+    footerAuto: '_Automatisch aus dem Quellcode des Patchers beantwortet. Falls das nicht gemeint war, einfach Bescheid geben; mit `/where <Suchbegriff>` lässt sich auch noch einmal fragen._',
+    footer: '_Aus dem Quellcode des Patchers. Einstellungen mit dem Hinweis „nur auf Macs, für die sie gilt“ erscheinen nicht auf jedem Modell._',
+  },
+};
+
+// The path with "Main window" in the answer's language
+function pathText(entry, t) {
+  return entry.path.map((p, i) => (i === 0 ? t.mainWindow : p)).join(' → ');
+}
+
 // Step-by-step instructions for a window, setting or button
-function steps(entry, { lib, off }) {
-  const bold = t => `**${lib.escapeText(t, 80)}**`;
+function steps(entry, { lib, off, lang }) {
+  const t = TEXT[lang];
+  const bold = x => `**${lib.escapeText(x, 80)}**`;
   const [, window, ...rest] = entry.path;
   const list = [];
   if (!window) {
-    list.push(`Open BridgePatcher and click ${bold(entry.label)} in the main window.`);
+    list.push(t.openMain(bold(entry.label)));
   } else {
-    list.push(`Open BridgePatcher and click ${bold(window)} in the main window.`);
+    list.push(t.openMain(bold(window)));
     if (entry.control) {
       // Settings windows: tab, then section
       const [tab, section] = rest;
-      if (tab) list.push(`Open the ${bold(tab)} tab${section ? `, section ${bold(section)}` : ''}.`);
+      if (tab) list.push(t.openTab(bold(tab), section ? bold(section) : ''));
     } else {
       // Other windows: each step is a button that opens the next one
-      for (const button of rest) list.push(`Click ${bold(button)}.`);
+      for (const button of rest) list.push(t.click(bold(button)));
     }
   }
   const label = bold(entry.label);
   if (entry.control === 'checkbox') {
     // "Turn Off Auto Updates" is ticked to turn something off
     const inverted = /^(turn off|disable|hide)\b/i.test(entry.label);
-    const tick = inverted ? off : !off;
-    list.push(tick
-      ? `Tick ${label}${entry.warning ? ' and confirm the warning that appears' : ''}. Untick it again to undo the change.`
-      : `Untick ${label}.`);
+    list.push((inverted ? off : !off) ? t.tick(label, entry.warning) : t.untick(label));
   } else if (entry.control === 'choice') {
-    list.push(`Pick an option under ${label}.`);
+    list.push(t.choice(label));
   } else if (entry.control === 'spinctrl') {
-    list.push(`Set the number next to ${label}.`);
+    list.push(t.spin(label));
   } else if (window) {
-    list.push(`Click ${label}.`);
+    list.push(t.click(label));
   }
-  if (entry.after) list.push(entry.after);
+  const after = entry.after && (entry.after[lang] || entry.after.en);
+  if (after) list.push(after);
   return list.map((step, i) => `${i + 1}. ${step}`);
 }
 
-function format(results, { lib, thread, context, rawQuery, auto, off }) {
+function format(results, { lib, thread, context, rawQuery, auto, off, lang }) {
+  const t = TEXT[lang];
   const blob = file => `https://github.com/${thread.owner}/${thread.repo}/blob/${context.sha}/${file}`;
-  const source = entry => `[source](${blob(entry.file)}#L${entry.line})`;
+  const source = entry => `[${t.source}](${blob(entry.file)}#L${entry.line})`;
   const lines = [];
   const [best, ...others] = results.map(r => r.entry);
 
   if (best.path.length) {
-    lines.push(`🔎 **${lib.escapeText(best.label, 80)}**: ${best.path.join(' → ')}`, '');
+    lines.push(`🔎 **${lib.escapeText(best.label, 80)}**: ${pathText(best, t)}`, '');
     if (best.description) lines.push(`> ${lib.escapeText(best.description, 300)}`, '');
-    lines.push(...steps(best, { lib, off }));
-    for (const note of best.notes) lines.push('', `_Note: ${note}._`);
+    lines.push(...steps(best, { lib, off, lang }));
+    for (const note of best.notes) lines.push('', t.note(t.notes[note] || note));
     lines.push('', source(best));
   } else {
-    lines.push(`🔎 **Where to find ${quote(rawQuery)} in BridgePatcher**`, '');
+    lines.push(`🔎 **${t.whereTitle(quote(rawQuery))}**`, '');
   }
 
   const list = best.path.length ? others : [best, ...others];
   if (list.length) {
-    if (best.path.length) lines.push('', 'Other matches:');
+    if (best.path.length) lines.push('', t.others);
     for (const entry of list) {
       if (entry.path.length) {
-        lines.push(`- **${lib.escapeText(entry.label, 80)}**: ${entry.path.join(' → ')} · ${source(entry)}`);
+        lines.push(`- **${lib.escapeText(entry.label, 80)}**: ${pathText(entry, t)} · ${source(entry)}`);
       } else {
-        lines.push(`- \`${entry.label}\` (${entry.kind}) in [\`${entry.file}\` line ${entry.line}](${blob(entry.file)}#L${entry.line})` +
+        lines.push(`- \`${entry.label}\` (${entry.kind}): [\`${entry.file}\` ${t.line(entry.line)}](${blob(entry.file)}#L${entry.line})` +
           (entry.description ? `: ${lib.escapeText(entry.description, 200)}` : ''));
       }
     }
   }
-  lines.push('');
-  lines.push(auto
-    ? '_Answered automatically from the patcher\'s source. If this isn\'t what you were looking for, just say so; you can also ask again with `/where <what you\'re looking for>`._'
-    : '_Found in the patcher\'s source. Settings marked "only shown on Macs it applies to" don\'t appear on every model._');
+  lines.push('', auto ? t.footerAuto : t.footer);
   return lines.join('\n');
 }
 
@@ -194,25 +249,28 @@ module.exports = {
   name: 'Where is ... in the patcher?',
   events: ['issues.opened', 'issue_comment.created', 'discussion.created', 'discussion_comment.created'],
   search,
-  async run({ thread, facts, lib, core, context }) {
+  async run({ thread, facts, lib, core, context, state }) {
     const index = facts.index;
     if (!index) { core.info('No feature index'); return; }
     const text = thread.comment ? (thread.comment.body || '') : `${thread.title}\n${thread.body}`;
     const id = thread.comment ? thread.comment.id : 'post';
     const marker = `<!-- self-service-where:${id} -->`;
 
+    const lang = lib.language(text);
     const command = text.match(COMMAND_RE);
     if (command) {
       const rawQuery = command[1].trim();
       const results = search(index, rawQuery, { includeCode: true, minScore: 0.3, limit: 5 });
       const body = results.length
-        ? format(results, { lib, thread, context, rawQuery, auto: false, off: OFF_RE.test(rawQuery) })
-        : `🔎 Nothing in BridgePatcher matches ${quote(rawQuery)}. Try other words, for example the name shown next to the checkbox or button.`;
+        ? format(results, { lib, thread, context, rawQuery, auto: false, off: OFF_RE.test(rawQuery), lang })
+        : TEXT[lang].nothing(quote(rawQuery));
       await thread.postOnce(marker, `${marker}\n${body}`);
       return;
     }
 
-    // Questions asked on their own: only users, only clear matches
+    // Questions asked on their own: only users, only clear matches, and only
+    // when a known-issues entry hasn't already answered (e.g. "how do I reset NVRAM?")
+    if (state.answered) { core.info('Already answered as a known issue'); return; }
     if (thread.actorIsMaintainer) return;
     if (thread.labelNames().includes('bot-ignore')) return;
     for (const re of QUESTION_RES) {
@@ -222,11 +280,12 @@ module.exports = {
       const rawQuery = m[1].trim()
         .replace(/^(i|we|you|man|ich)\s+(find|get|see|turn|set|change|enable|disable|finden|einstellen)?\s*/i, '')
         .replace(/^(turn|switch)?\s*(on|off)\s+/i, '')
+        .replace(/^(\S+)\s+(ich|man)\s+/i, '$1 ')
         .replace(/^(the|die|der|das|den)\s+/i, '');
       const results = search(index, rawQuery, { includeCode: false, minScore: 0.6, limit: 3, strict: true });
       if (!results.length) { core.info(`No clear match for "${rawQuery}"`); return; }
       const off = OFF_RE.test(m[0]);
-      await thread.postOnce(marker, `${marker}\n${format(results, { lib, thread, context, rawQuery, auto: true, off })}`);
+      await thread.postOnce(marker, `${marker}\n${format(results, { lib, thread, context, rawQuery, auto: true, off, lang })}`);
       return;
     }
   },

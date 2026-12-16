@@ -40,15 +40,61 @@ SCREENS = {
 # Files whose `settings = {...}` dict (in `_settings()`) is shown as tabs
 SETTINGS_FILES = ["gui_settings.py", "gui_oc_settings.py", "gui_macos_configeration.py"]
 
-# What happens after a setting is changed in that window. Every window saves the
-# setting right away (_update_setting / _update_global_settings); OpenCore settings
-# only reach the Mac once OpenCore is built and installed again.
+# What happens after a setting is changed in that window, in the languages the
+# bot answers in. Every window saves the setting right away (_update_setting /
+# _update_global_settings); OpenCore settings only reach the Mac once OpenCore
+# is built and installed again.
 AFTER_CHANGE = {
-    "gui_settings.py": "The change is saved right away.",
-    "gui_oc_settings.py": "Click **Install OpenCore** at the bottom of the window to build and install OpenCore with the change, then restart. "
-                          "The setting is saved right away, but it only takes effect once OpenCore is installed again.",
-    "gui_macos_configeration.py": "The change is saved right away. Settings that change root patches take effect the next time you run "
-                                  "**Root Patching** → **Start Root Patching**.",
+    "gui_settings.py": {
+        "en": "The change is saved right away.",
+        "de": "Die Änderung wird sofort gespeichert.",
+    },
+    "gui_oc_settings.py": {
+        "en": "Click **Install OpenCore** at the bottom of the window to build and install OpenCore with the change, then restart. "
+              "The setting is saved right away, but it only takes effect once OpenCore is installed again.",
+        "de": "Unten im Fenster auf **Install OpenCore** klicken, damit OpenCore mit der Änderung erstellt und installiert wird, dann neu starten. "
+              "Die Einstellung wird sofort gespeichert, wirkt aber erst, wenn OpenCore neu installiert ist.",
+    },
+    "gui_macos_configeration.py": {
+        "en": "The change is saved right away. Settings that change root patches take effect the next time you run "
+              "**Root Patching** → **Start Root Patching**.",
+        "de": "Die Änderung wird sofort gespeichert. Einstellungen, die Root-Patches betreffen, wirken beim nächsten "
+              "**Root Patching** → **Start Root Patching**.",
+    },
+}
+
+# What happens after clicking a button that starts a longer flow (gui_build.py,
+# gui_install_oc.py)
+BUTTON_AFTER = {
+    ("gui_oc_settings.py", "Install OpenCore"): {
+        "en": "OpenCore is built for the model shown (if Enable Experimental Features is on, click **🔨 Build OpenCore** first). "
+              "When the build is done, click **🔩 Install OpenCore**, pick the disk and then its EFI partition. "
+              "Then restart, hold <kbd>Option</kbd> and choose **EFI Boot**.",
+        "de": "OpenCore wird für das angezeigte Modell erstellt (ist Enable Experimental Features an, zuerst auf **🔨 Build OpenCore** klicken). "
+              "Ist der Build fertig, auf **🔩 Install OpenCore** klicken, das Laufwerk und dann dessen EFI-Partition wählen. "
+              "Danach neu starten, <kbd>Option</kbd> gedrückt halten und **EFI Boot** wählen.",
+    },
+    ("gui_oc_settings.py", "Save OpenCore"): {
+        "en": "Pick a folder. OpenCore is built for the model shown and saved there, without installing it to a disk.",
+        "de": "Einen Ordner wählen. OpenCore wird für das angezeigte Modell erstellt und dort gespeichert, ohne es auf ein Laufwerk zu installieren.",
+    },
+}
+
+# Other words people use for a setting or button, matched like its label
+ALIASES = {
+    "Verbose": [
+        "verbose mode", "verbose boot", "boot text", "boot log", "text instead of the apple logo",
+        "show text while booting", "boot text statt apple logo", "text statt apple logo", "ausführlicher modus",
+    ],
+    "Show OpenCore Boot Picker": ["boot menu", "boot picker", "bootmenü", "boot-menü", "startmenü"],
+    "Revert Root Patches": ["remove root patches", "undo root patches", "root patches entfernen", "root patches rückgängig"],
+    "Start Root Patching": ["install root patches", "apply root patches", "root patches installieren"],
+    "Create macOS Installer": ["usb installer", "bootable usb", "installer stick", "usb stick", "boot stick"],
+    "Install OpenCore": [
+        "build opencore", "build and install opencore", "build efi", "install efi", "opencore efi",
+        "opencore installieren", "opencore erstellen", "opencore bauen", "efi erstellen", "efi installieren",
+    ],
+    "Save OpenCore": ["save opencore build", "save efi", "opencore speichern", "efi speichern"],
 }
 
 # Tabs that are only shown with Experimental Features / developer mode on
@@ -116,16 +162,17 @@ def _settings_entries(file_name, tree):
                     continue
                 if kind in LAYOUT_TYPES:
                     continue
+                # Note codes; where.js has the text for each language
                 notes = []
                 if (file_name, tab_name) in HIDDEN_TABS:
-                    notes.append("tab only shown with Enable Experimental Features on")
+                    notes.append("experimental_tab")
                 if _dict_get(value, "condition") is not None:
-                    notes.append("only shown on Macs it applies to")
+                    notes.append("conditional")
                 entries.append({
                     "kind": "setting" if kind != "button" else "button",
                     "control": kind,
                     "warning": _dict_get(value, "warning") is not None,
-                    "after": AFTER_CHANGE.get(file_name, ""),
+                    "after": AFTER_CHANGE.get(file_name, {}),
                     "label": label,
                     "path": path + [tab_name] + ([section] if section and section != tab_name else []),
                     "description": " ".join(_str_list(_dict_get(value, "description"))),
@@ -188,6 +235,7 @@ def _button_entries(file_name, tree):
                 "label": label.strip(),
                 "path": SCREENS[file_name],
                 "description": "",
+                "after": BUTTON_AFTER.get((file_name, label.strip()), {}),
                 "notes": [],
                 "file": f"{GUI_DIR}/{file_name}",
                 "line": line,
@@ -240,6 +288,7 @@ def build(root):
             found += _settings_entries(file_name, tree)
         found += _button_entries(file_name, tree)
         for entry in found:
+            entry["aliases"] = ALIASES.get(entry["label"], [])
             key = (entry["label"].lower(), tuple(entry["path"]))
             if key not in seen:
                 seen.add(key)

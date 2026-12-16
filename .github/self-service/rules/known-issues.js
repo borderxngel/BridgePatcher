@@ -43,7 +43,7 @@ module.exports = {
   name: 'Known issues',
   events: DEFAULT_EVENTS,
   test,
-  async run({ thread, facts, lib, core, event }) {
+  async run({ thread, facts, lib, core, event, state: shared }) {
     const entries = (facts.knownIssues && facts.knownIssues.issues) || [];
     const post = `${thread.title}\n${thread.body}`;
     const texts = {
@@ -66,6 +66,9 @@ module.exports = {
       const skipLabels = entry.skip_labels || ['bot-ignore'];
       if (thread.labelNames().some(l => skipLabels.includes(l))) continue;
 
+      // Leave it to a notice that already covers it (e.g. the AppleKeyStore notice has the NVRAM steps)
+      if ((entry.unless_notices || []).some(n => facts[n] && facts[n].notify)) continue;
+
       const state = {};
       if (!test(entry.match, texts, lib, state)) continue;
 
@@ -82,7 +85,10 @@ module.exports = {
         latest: `${thread.releasesUrl}/latest`,
         repo: `https://github.com/${thread.owner}/${thread.repo}`,
       };
-      const body = [marker, ...entry.reply.map(line => fill(line, vars))].join('\n');
+      // German reply for German questions, where the entry has one
+      const reply = (entry.reply_de && lib.language(texts.text) === 'de') ? entry.reply_de : entry.reply;
+      const body = [marker, ...reply.map(line => fill(line, vars))].join('\n');
+      shared.answered = true;
       if (!(await thread.postOnce(marker, body))) continue;
       core.info(`Answered known issue "${entry.id}"`);
       if (entry.labels) await thread.addLabels(entry.labels, entry.label_style || {});

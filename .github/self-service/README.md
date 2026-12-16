@@ -58,9 +58,17 @@ Optional fields:
 | `labels`, `label_style` | none | Labels to add (issues only), e.g. `{"color": "D93F0B", "description": "..."}` |
 | `close` | `false` | Close the issue as "not planned" |
 | `version_found`, `version_missing` | empty | Text for `{version_text}` (`{version}` works inside `version_found`) |
+| `reply_de` | none | German reply, used when the question is in German |
+| `unless_notices` | none | Skip when one of these notices applies anyway (`applekeystore`, `safari`) |
 
 Placeholders in `reply`: `{login}` (who triggered it), `{author}` (thread author),
 `{version}`, `{version_text}`, `{releases}`, `{latest}`, `{repo}`.
+
+## Language
+
+Questions in German get German answers: the `/where` and how-to answers, and
+known-issues entries that have a `reply_de`. Names of windows, tabs, settings
+and buttons stay in English, because that's what the app shows.
 
 ## `/where` and how-to questions
 
@@ -74,7 +82,14 @@ The answer names the window, tab and section and the description shown in the
 app, then gives the steps: what to open, what to tick, pick or click (untick
 for "how do I turn off ..."), and what happens afterwards, for example that
 OpenCore settings only take effect after **Install OpenCore** and a restart.
-Those "afterwards" texts are in `AFTER_CHANGE` in the index script.
+Those "afterwards" texts are in `AFTER_CHANGE` and `BUTTON_AFTER` in the index
+script, in English and German. Other words people use for a setting ("boot
+text instead of the Apple logo" for Verbose, "build OpenCore" for Install
+OpenCore) are in `ALIASES` there.
+
+Questions about things outside the app, like resetting NVRAM or the boot menu
+keys, are entries in `known-issues.json`. When one of them answers, the how-to
+search stays quiet.
 
 The index comes from [`self_service_index.py`](../scripts/self_service_index.py),
 which reads the GUI code with `ast` on every run. New settings in the Settings,
