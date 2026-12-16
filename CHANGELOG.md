@@ -1,4 +1,10 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
+## 4.0.0.2008000 - 4.0.0 beta 8
+This rekease:
+- fixes an issue where Verbose Mode was enabled by default on T2 Macs, even when the UI said it was off. Users can still go to OpenCore > Debug and enable Verbose Mode from there. thx @albert-steinhof and @borderxngel
+- removes the T2 Workaround option as it's no longer needed
+- 
+
 ## 4.0.0.2007000 - 4.0.0 beta 7
 This release fixes the built-in display and GPU power management on Macs built with "Allow native models" and SMBIOS spoofing, like 4K and 5K iMacs. The fix is by [cook0001](https://github.com/cook0001).
 
