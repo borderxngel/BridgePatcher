@@ -1,0 +1,250 @@
+#!/usr/bin/env python3
+"""
+Build the index the self-service bot uses to answer "where is ... in the patcher?".
+
+Used by .github/workflows/self-service.yml (the "where" rule in
+.github/self-service/rules/where.js). The index is built from the source on
+every run, so it never goes out of date:
+
+- GUI entries: the main menu buttons, every setting in the Settings, OpenCore
+  and macOS Configuration windows (tab, section, description), and the buttons
+  of the other windows listed in SCREENS, each with the clicks that lead there.
+- Code entries: classes and functions in the bridgepatcher package, for
+  "/where build_efi"-style questions about the source.
+
+The source is only parsed with ast, never imported or run.
+"""
+
+import argparse
+import ast
+import json
+from pathlib import Path
+
+GUI_DIR = "bridgepatcher/wx_gui"
+CODE_DIR = "bridgepatcher"
+
+MAIN = ["Main window"]
+
+# Window file -> how to get there from the main window
+SCREENS = {
+    "gui_main_menu.py":                 MAIN,
+    "gui_settings.py":                  MAIN + ["Settings"],
+    "gui_oc_settings.py":               MAIN + ["OpenCore"],
+    "gui_macos_configeration.py":       MAIN + ["macOS Configuration"],
+    "gui_sys_patch_display.py":         MAIN + ["macOS Configuration", "Root Patching"],
+    "gui_t2_wifi.py":                   MAIN + ["macOS Configuration", "Stage T2 Wi-Fi Firmware"],
+    "gui_help.py":                      MAIN + ["Help"],
+    "gui_macos_installer_download.py":  MAIN + ["Create macOS Installer"],
+    "gui_build.py":                     MAIN + ["OpenCore", "Install OpenCore"],
+}
+
+# Files whose `settings = {...}` dict (in `_settings()`) is shown as tabs
+SETTINGS_FILES = ["gui_settings.py", "gui_oc_settings.py", "gui_macos_configeration.py"]
+
+# Tabs that are only shown with Experimental Features / developer mode on
+HIDDEN_TABS = {("gui_macos_configeration.py", "Advanced")}
+
+# Setting types that are layout, not something a user can click
+LAYOUT_TYPES = {"title", "wrap_around", "populate"}
+
+# Button labels that say nothing about a feature
+GENERIC_LABELS = {"return", "return to main menu", "close", "cancel", "ok", "done", "back"}
+
+# Buttons of pop-up dialogs (update prompt, end-of-life banner, build error),
+# not of the window itself
+DIALOG_LABELS = {
+    "gui_main_menu.py": {"download opencore legacy patcher from dortania", "view on github"},  # branding: keep - label of the upstream download banner
+    "gui_build.py": {"report issue", "ask chatgpt"},
+}
+
+
+def _const_str(node):
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    return None
+
+
+def _str_list(node):
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return [s for s in (_const_str(e) for e in node.elts) if s]
+    s = _const_str(node)
+    return [s] if s else []
+
+
+def _dict_get(node, key):
+    if not isinstance(node, ast.Dict):
+        return None
+    for k, v in zip(node.keys, node.values):
+        if _const_str(k) == key:
+            return v
+    return None
+
+
+def _assigned_dicts(tree, name):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign) and isinstance(node.value, ast.Dict) \
+                and any(isinstance(t, ast.Name) and t.id == name for t in node.targets):
+            yield node.value
+
+
+def _settings_entries(file_name, tree):
+    path = SCREENS[file_name]
+    entries = []
+    for settings in _assigned_dicts(tree, "settings"):
+        for tab_key, tab in zip(settings.keys, settings.values):
+            tab_name = _const_str(tab_key)
+            if not tab_name or not isinstance(tab, ast.Dict):
+                continue
+            section = None
+            for key, value in zip(tab.keys, tab.values):
+                label = _const_str(key)
+                kind_node = _dict_get(value, "type")
+                kind = _const_str(kind_node) if kind_node is not None else None
+                if not label or not kind:
+                    continue
+                if kind == "title":
+                    section = label.strip()
+                    continue
+                if kind in LAYOUT_TYPES:
+                    continue
+                notes = []
+                if (file_name, tab_name) in HIDDEN_TABS:
+                    notes.append("tab only shown with Enable Experimental Features on")
+                if _dict_get(value, "condition") is not None:
+                    notes.append("only shown on Macs it applies to")
+                entries.append({
+                    "kind": "setting" if kind != "button" else "button",
+                    "label": label,
+                    "path": path + [tab_name] + ([section] if section and section != tab_name else []),
+                    "description": " ".join(_str_list(_dict_get(value, "description"))),
+                    "notes": notes,
+                    "file": f"{GUI_DIR}/{file_name}",
+                    "line": key.lineno,
+                })
+    return entries
+
+
+def _main_menu_entries(tree):
+    entries = []
+    for menu in _assigned_dicts(tree, "menu_buttons"):
+        for key, value in zip(menu.keys, menu.values):
+            label = _const_str(key)
+            if not label:
+                continue
+            entries.append({
+                "kind": "button",
+                "label": label,
+                "path": MAIN,
+                "description": " ".join(_str_list(_dict_get(value, "description"))),
+                "notes": [],
+                "file": f"{GUI_DIR}/gui_main_menu.py",
+                "line": key.lineno,
+            })
+    return entries
+
+
+def _button_entries(file_name, tree):
+    """wx.Button / wx.CheckBox calls with a fixed label, plus (label, url) link tables."""
+    entries = []
+    for node in ast.walk(tree):
+        labels = []
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) \
+                and node.func.attr in ("Button", "CheckBox"):
+            for kw in node.keywords:
+                if kw.arg != "label":
+                    continue
+                label = _const_str(kw.value)
+                # f"Model: {...}" -> "Model"
+                if label is None and isinstance(kw.value, ast.JoinedStr) and kw.value.values:
+                    prefix = _const_str(kw.value.values[0]) or ""
+                    label = prefix.rstrip(": ") if prefix.rstrip().endswith(":") else None
+                if label:
+                    labels.append((label, node.lineno))
+        elif isinstance(node, ast.Assign) and isinstance(node.value, ast.List) \
+                and any(isinstance(t, ast.Name) and t.id.endswith("_links") for t in node.targets):
+            for elt in node.value.elts:
+                if isinstance(elt, ast.Tuple) and elt.elts and _const_str(elt.elts[0]):
+                    labels.append((_const_str(elt.elts[0]), elt.lineno))
+        for label, line in labels:
+            key = label.strip().lower()
+            if key in GENERIC_LABELS or key in DIALOG_LABELS.get(file_name, set()):
+                continue
+            if not any(c.isascii() and c.isalnum() for c in key):
+                continue
+            entries.append({
+                "kind": "button",
+                "label": label.strip(),
+                "path": SCREENS[file_name],
+                "description": "",
+                "notes": [],
+                "file": f"{GUI_DIR}/{file_name}",
+                "line": line,
+            })
+    return entries
+
+
+def _code_entries(root):
+    entries = []
+    for path in sorted((root / CODE_DIR).rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        try:
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+        except (SyntaxError, UnicodeDecodeError):
+            continue
+        for node in tree.body:
+            nodes = [(node, None)]
+            if isinstance(node, ast.ClassDef):
+                nodes += [(n, node.name) for n in node.body]
+            for item, owner in nodes:
+                if not isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    continue
+                if owner and item.name.startswith("__"):
+                    continue
+                doc = (ast.get_docstring(item) or "").strip().splitlines()
+                entries.append({
+                    "kind": "class" if isinstance(item, ast.ClassDef) else "function",
+                    "label": f"{owner}.{item.name}" if owner else item.name,
+                    "path": [],
+                    "description": doc[0] if doc else "",
+                    "notes": [],
+                    "file": rel,
+                    "line": item.lineno,
+                })
+    return entries
+
+
+def build(root):
+    gui = []
+    seen = set()
+    for file_name in SCREENS:
+        path = root / GUI_DIR / file_name
+        if not path.exists():
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        found = []
+        if file_name == "gui_main_menu.py":
+            found += _main_menu_entries(tree)
+        if file_name in SETTINGS_FILES:
+            found += _settings_entries(file_name, tree)
+        found += _button_entries(file_name, tree)
+        for entry in found:
+            key = (entry["label"].lower(), tuple(entry["path"]))
+            if key not in seen:
+                seen.add(key)
+                gui.append(entry)
+    return {"gui": gui, "code": _code_entries(root)}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.strip().splitlines()[0])
+    parser.add_argument("--root", default=".", help="repository root")
+    parser.add_argument("--out", required=True, help="where to write the JSON index")
+    args = parser.parse_args()
+
+    index = build(Path(args.root))
+    Path(args.out).write_text(json.dumps(index, ensure_ascii=False))
+    print(f"Indexed {len(index['gui'])} GUI entries and {len(index['code'])} code entries")
+
+
+if __name__ == "__main__":
+    main()
