@@ -194,7 +194,7 @@ class BuildSecurity:
                     logging.info("- Injecting T2TahoeFixup for macOS Tahoe bypass on T2")
                     support.BuildSupport(self.model, self.constants, self.config).enable_t2tahoefixup()
 
-                    # SIP comes from the SIP settings (0x0 by default, see
+                    # SIP comes from the SIP settings (0x803 by default, see
                     # BuildSupport.t2_csr_active_config()). Installing or updating Tahoe needs
                     # CSR_ALLOW_UNAUTHENTICATED_ROOT (0x800, e.g. 0x803); without it
                     # authenticated-root stays enabled and APFS / UpdateBrainService insist on

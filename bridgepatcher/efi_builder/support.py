@@ -151,12 +151,13 @@ class BuildSupport:
 
         - custom_sip_value set:  that value
         - sip_status False:      0x803 (CSR_ALLOW_UNTRUSTED_KEXTS | CSR_ALLOW_UNRESTRICTED_FS |
-                                 CSR_ALLOW_UNAUTHENTICATED_ROOT)
-        - otherwise (default):   0x0, SIP fully enabled
+                                 CSR_ALLOW_UNAUTHENTICATED_ROOT), the default on T2 Macs
+                                 (GenerateDefaults._t2_sip_probe())
+        - otherwise:             0x0, SIP fully enabled
 
         Without CSR_ALLOW_UNAUTHENTICATED_ROOT (0x800), installing or updating macOS Tahoe
-        on T2 Macs fails at "MSU: Starting prepare" with Error -81 (#639), so users need to
-        lower SIP to 0x803 before installing or updating.
+        on T2 Macs fails at "MSU: Starting prepare" with Error -81 (#639), which is why
+        T2 Macs default to 0x803.
 
         Always returned as 4 little-endian bytes, the same width csrutil writes.
         """
