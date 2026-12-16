@@ -35,11 +35,21 @@ SCREENS = {
     "gui_t2_wifi.py":                   MAIN + ["macOS Configuration", "Stage T2 Wi-Fi Firmware"],
     "gui_help.py":                      MAIN + ["Help"],
     "gui_macos_installer_download.py":  MAIN + ["Create macOS Installer"],
-    "gui_build.py":                     MAIN + ["OpenCore", "Install OpenCore"],
 }
 
 # Files whose `settings = {...}` dict (in `_settings()`) is shown as tabs
 SETTINGS_FILES = ["gui_settings.py", "gui_oc_settings.py", "gui_macos_configeration.py"]
+
+# What happens after a setting is changed in that window. Every window saves the
+# setting right away (_update_setting / _update_global_settings); OpenCore settings
+# only reach the Mac once OpenCore is built and installed again.
+AFTER_CHANGE = {
+    "gui_settings.py": "The change is saved right away.",
+    "gui_oc_settings.py": "Click **Install OpenCore** at the bottom of the window to build and install OpenCore with the change, then restart. "
+                          "The setting is saved right away, but it only takes effect once OpenCore is installed again.",
+    "gui_macos_configeration.py": "The change is saved right away. Settings that change root patches take effect the next time you run "
+                                  "**Root Patching** → **Start Root Patching**.",
+}
 
 # Tabs that are only shown with Experimental Features / developer mode on
 HIDDEN_TABS = {("gui_macos_configeration.py", "Advanced")}
@@ -50,11 +60,10 @@ LAYOUT_TYPES = {"title", "wrap_around", "populate"}
 # Button labels that say nothing about a feature
 GENERIC_LABELS = {"return", "return to main menu", "close", "cancel", "ok", "done", "back"}
 
-# Buttons of pop-up dialogs (update prompt, end-of-life banner, build error),
+# Buttons of pop-up dialogs (update prompt, end-of-life banner),
 # not of the window itself
 DIALOG_LABELS = {
     "gui_main_menu.py": {"download opencore legacy patcher from dortania", "view on github"},  # branding: keep - label of the upstream download banner
-    "gui_build.py": {"report issue", "ask chatgpt"},
 }
 
 
@@ -114,6 +123,9 @@ def _settings_entries(file_name, tree):
                     notes.append("only shown on Macs it applies to")
                 entries.append({
                     "kind": "setting" if kind != "button" else "button",
+                    "control": kind,
+                    "warning": _dict_get(value, "warning") is not None,
+                    "after": AFTER_CHANGE.get(file_name, ""),
                     "label": label,
                     "path": path + [tab_name] + ([section] if section and section != tab_name else []),
                     "description": " ".join(_str_list(_dict_get(value, "description"))),

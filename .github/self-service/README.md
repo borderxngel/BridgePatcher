@@ -14,7 +14,7 @@ run instead of one per notice.
 | `ask-for-versions.js`, `ask-for-mac-model.js`, `ask-for-hackintosh-specs.js` | Ask for missing details and remove the request once they're added |
 | `old-alpha.js` | Asks people on alpha 18 or older to update first |
 | `applekeystore-timeout.js`, `safari-cryptex-panic.js` | Notices for the AppleKeyStore timeout and the Safari 27.2 panic (checks in `.github/scripts`) |
-| `where.js` | Answers `/where <something>` and "where can I find ...?" questions |
+| `where.js` | Answers `/where <something>`, "where can I find ...?" and "how do I turn on ...?" questions with step-by-step instructions |
 
 The T2 status bot runs as a second job in the same workflow.
 
@@ -62,14 +62,19 @@ Optional fields:
 Placeholders in `reply`: `{login}` (who triggered it), `{author}` (thread author),
 `{version}`, `{version_text}`, `{releases}`, `{latest}`, `{repo}`.
 
-## `/where`
+## `/where` and how-to questions
 
 Anyone can comment `/where <something>` in an issue or discussion, for example
-`/where verbose`, `/where auto updates` or `/where build_efi`. The answer lists
-the window, tab and section, the description shown in the app, and a link to
-the source line. Questions like "where can I find the boot picker option?" or
-"Wo finde ich die Update-Einstellungen?" are answered on their own when a
-setting or button matches clearly.
+`/where verbose`, `/where auto updates` or `/where build_efi`. Questions like
+"How do I turn on verbose mode?", "Where can I find the boot picker option?",
+"Wie aktiviere ich Verbose?" or "Wo finde ich die Update-Einstellungen?" are
+answered on their own when a setting or button matches clearly.
+
+The answer names the window, tab and section and the description shown in the
+app, then gives the steps: what to open, what to tick, pick or click (untick
+for "how do I turn off ..."), and what happens afterwards, for example that
+OpenCore settings only take effect after **Install OpenCore** and a restart.
+Those "afterwards" texts are in `AFTER_CHANGE` in the index script.
 
 The index comes from [`self_service_index.py`](../scripts/self_service_index.py),
 which reads the GUI code with `ast` on every run. New settings in the Settings,
