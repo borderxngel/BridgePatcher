@@ -124,7 +124,8 @@ class BuildSecurity:
             self.config["Misc"]["Security"]["DmgLoading"]      = "Any"
             self.config["Misc"]["Security"]["ApECID"]          = 0
 
-            self._update_nvram_string(apple_nvram_uuid, "boot-args", "-v keepsyms=1")
+            # -v comes from the Verbose setting (misc.py _debug_handling()), not from here (Issue #1051)
+            self._update_nvram_string(apple_nvram_uuid, "boot-args", "keepsyms=1")
 
     # ------------------------------------------------------------------
     # Main build entry point

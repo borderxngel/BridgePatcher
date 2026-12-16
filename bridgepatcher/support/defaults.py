@@ -126,6 +126,11 @@ class GenerateDefaults:
             else:
                 self.constants.allow_nvme_fixing = True
 
+        if utilities.is_t2_mac(self.model):
+            # T2 EFIs always booted verbose, so keep Verbose on by default for them.
+            # The stored GUI choice (_load_gui_defaults()) still overrides it (Issue #1051).
+            self.constants.verbose_debug = True
+
         # Check if running in RecoveryOS
         self.constants.recovery_status = utilities.check_recovery()
 
