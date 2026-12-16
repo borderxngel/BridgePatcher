@@ -379,17 +379,6 @@ class OCSettingsFrame(wx.Frame):
                 "General": {
                     "type": "title",
                 },
-                "T2 Installer Workaround": {
-                    "type": "checkbox",
-                    "value": self.constants.t2_installer_workaround,
-                    "variable": "t2_installer_workaround",
-                    "warning": "You are enabling the T2 Installer Workaround. This forces software rendering (-igfxvesa on iGPU-only models, or -wegoff on discrete-GPU models) and forces T2TahoeFixup active (-t2tahoeforce, not on models macOS Tahoe supports natively) to allow the macOS Tahoe installer to boot without freezing on T2 Macs.\n\nOnly enable this if you are creating a USB installer or running the initial installer pass. You must uncheck this and rebuild OpenCore after installing macOS!",
-                    "description": [
-                        "Enables workarounds to fix freezing",
-                        "in the macOS Tahoe installer on T2 Macs.",
-                    ],
-                    "condition": target_is_t2_mac,
-                },
                 "Allow native models": {
                     "type": "checkbox",
                     "value": self.constants.allow_oc_everywhere,
