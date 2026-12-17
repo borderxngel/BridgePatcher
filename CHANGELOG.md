@@ -1,4 +1,10 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
+## 4.0.0.2010000 - 4.0.0 beta 10
+This release:
+- fixes a bug where the text explaining about what is System Integrity Protection may look like this:
+<img width="812" height="797" alt="Bildschirmfoto 2026-12-17 um 07 26 14" src="https://github.com/user-attachments/assets/99ffbeb4-aeb3-475f-acb5-36ec8c09f3d2" />
+- now the entire app uses Safari's user agent everywhere
+
 ## 4.0.0.2009000 - 4.0.0 beta 9
 This release makes SIP adjustable on T2 Macs, and turns on Touch ID on macOS Tahoe for T1 Macs by default, with iCloud sync and Apple Watch Auto Unlock working.
 
