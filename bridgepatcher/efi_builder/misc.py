@@ -211,7 +211,7 @@ class BuildMiscellaneous:
             return
         if generate_smbios.check_firewire(self.model) is False:
             return
-        else
+        else:
             # Enable FireWire Boot Support
             # Applicable for both native FireWire and Thunderbolt to FireWire adapters
             logging.info("- Enabling FireWire Boot Support")
