@@ -344,9 +344,10 @@
         "4. Sign in to GitHub when asked. The build needs an internet connection and a GitHub account that GitHub accepts at that moment (`gh auth login` or a `GITHUB_TOKEN`/`GH_TOKEN` work too).",
         "5. When it's done, `BridgePatcher.pkg` is in the `dist` folder. On an Intel Mac it's built for Intel, on Apple silicon as a universal app.",
         "",
+        "{pr_note}",
         "The full guide with screenshots and all options: [Build from source]({repo}/blob/main/BUILD-FROM-SOURCE-STEP-BY-STEP.md).",
         "",
-        "If you only want to try a pull request, you don't need to build it: comment `/download #<PR number>` to get its test build.",
+        "If you only want to try a pull request, you don't need to build it: comment `/download #<PR number>` (in the pull request itself just `/download`) to get its test build.",
         "",
         "_Answered automatically. If you meant something else, just say so._"
       ],
@@ -359,11 +360,21 @@
         "4. Bei GitHub anmelden, wenn danach gefragt wird. Der Build braucht eine Internetverbindung und ein GitHub-Konto, das GitHub in dem Moment akzeptiert (`gh auth login` oder `GITHUB_TOKEN`/`GH_TOKEN` gehen auch).",
         "5. Danach liegt `BridgePatcher.pkg` im Ordner `dist`. Auf einem Intel-Mac wird für Intel gebaut, auf Apple Silicon als Universal-App.",
         "",
+        "{pr_note}",
         "Die vollständige Anleitung mit Screenshots und allen Optionen (auf Englisch): [Build from source]({repo}/blob/main/BUILD-FROM-SOURCE-STEP-BY-STEP.md).",
         "",
-        "Wer nur einen Pull Request ausprobieren will, muss nichts bauen: `/download #<PR-Nummer>` kommentieren, dann kommt der Link zum Test-Build.",
+        "Wer nur einen Pull Request ausprobieren will, muss nichts bauen: `/download #<PR-Nummer>` (im Pull Request selbst nur `/download`) kommentieren, dann kommt der Link zum Test-Build.",
         "",
         "_Automatisch beantwortet. Falls etwas anderes gemeint war, einfach Bescheid geben._"
+      ],
+      "pull_requests": true,
+      "pr_note": [
+        "To build the code of this pull request instead of `main`, check it out after step 1: `gh pr checkout {number}`, or without the GitHub CLI `git fetch origin pull/{number}/head:pr-{number}` and `git checkout pr-{number}`.",
+        ""
+      ],
+      "pr_note_de": [
+        "Um den Code dieses Pull Requests statt `main` zu bauen, ihn nach Schritt 1 auschecken: `gh pr checkout {number}`, oder ohne GitHub CLI `git fetch origin pull/{number}/head:pr-{number}` und `git checkout pr-{number}`.",
+        ""
       ],
       "questions": true
     }
