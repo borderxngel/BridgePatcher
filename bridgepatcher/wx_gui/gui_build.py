@@ -15,7 +15,10 @@ from ..datasets import os_data
 
 from ..efi_builder import build
 
-from ..support import global_settings
+from ..support import (
+    global_settings,
+    utilities
+)
 
 from ..wx_gui import (
     gui_main_menu,
@@ -171,10 +174,35 @@ class BuildFrame(wx.Frame):
         frame.SetSize((-1, return_button.GetPosition()[1] + return_button.GetSize()[1] + 40))
 
 
+    def _warn_outdated_host_os(self) -> None:
+        """
+        Warn if this Mac runs a macOS older than its last officially supported one
+        (and, on unsupported T2 Macs, about bridgeOS firmware). Skipped when building
+        for another model, see utilities.outdated_host_os_warning().
+        """
+        message, app_store_link = utilities.outdated_host_os_warning(self.constants)
+        if message == "":
+            return
+
+        logging.warning("Host macOS is older than the last officially supported version for this Mac")
+
+        style = wx.ICON_WARNING | (wx.YES_NO if app_store_link else wx.OK)
+        dialog = wx.MessageDialog(self.frame_modal, message, "Outdated macOS Version", style)
+        if app_store_link:
+            dialog.SetYesNoLabels("Open App Store", "Continue")
+        response = dialog.ShowModal()
+        dialog.Destroy()
+
+        if app_store_link and response == wx.ID_YES:
+            webbrowser.open(app_store_link)
+
+
     def _invoke_build(self) -> None:
         """
         Invokes build function and waits for it to finish
         """
+        self._warn_outdated_host_os()
+
         while gui_support.PayloadMount(self.constants, self).is_unpack_finished() is False:
             wx.Yield()
             time.sleep(self.constants.thread_sleep_interval)
