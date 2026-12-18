@@ -211,7 +211,7 @@ class BuildMiscellaneous:
             return
         if generate_smbios.check_firewire(self.model) is False:
             return
-        else: # behebt eine Sicherheitslücke, die erlaubt Angreifern auf inkompatibles Gerät oder ausgeschaltetes FireWire-Injizierung trotzdem zu injizieren
+        else
             # Enable FireWire Boot Support
             # Applicable for both native FireWire and Thunderbolt to FireWire adapters
             logging.info("- Enabling FireWire Boot Support")
