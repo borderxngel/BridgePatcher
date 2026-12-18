@@ -1,7 +1,5 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
 ## 4.0.0.2011000 - 4.0.0 beta 11
-This release fixes several bugs found by [borderxngel](https://github.com/borderxngel), and makes links in the About window open in your browser.
-
 This release:
 - makes the sanity checks before root patching read the macOS version from the mounted system volume. Before, they read it from the macOS you were running, so they checked the wrong version whenever the two differed. thx [borderxngel](https://github.com/borderxngel) ([#1143](https://github.com/bridgepatcher/BridgePatcher/pull/1143))
 - turns Verbose Mode on by default only when `-v` really is one of your Mac's boot-args. Before, BridgePatcher could also turn it on when another boot-arg merely contained the letters `-v`. thx [borderxngel](https://github.com/borderxngel) ([#1139](https://github.com/bridgepatcher/BridgePatcher/pull/1139))
