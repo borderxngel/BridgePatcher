@@ -6,7 +6,6 @@ import copy
 import pickle
 import shutil
 import logging
-import zipfile
 import plistlib
 import sys
 import webbrowser
@@ -343,7 +342,7 @@ class BuildOpenCore:
             raise FileNotFoundError(f"OpenCore payload missing: {self.constants.opencore_zip_source}")
         logging.info(f"- Using OpenCore payload {self.constants.opencore_zip_name} ({'T2' if self.constants.opencore_build_for_t2 else 'non-T2'} target)")
         shutil.copy(self.constants.opencore_zip_source, self.constants.build_path)
-        zipfile.ZipFile(self.constants.opencore_zip_copied).extractall(self.constants.build_path)
+        utilities.safe_extract_zip(Path(self.constants.opencore_zip_copied), Path(self.constants.build_path))
 
         if staging_folder != Path(self.constants.opencore_release_folder):
             staging_folder.rename(self.constants.opencore_release_folder)
