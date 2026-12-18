@@ -111,9 +111,9 @@ How-to and download questions are answered for anyone who opens a new issue or
 discussion with one, maintainers included. Comments by maintainers are skipped,
 since they usually answer someone else.
 
-Questions about things outside the app, like resetting NVRAM or the boot menu
-keys, are entries in `known-issues.json`. When one of them answers, the how-to
-search stays quiet.
+Questions about things outside the app, like resetting NVRAM, the boot menu
+keys or building BridgePatcher from source, are entries in `known-issues.json`.
+When one of them answers, the how-to search stays quiet.
 
 The index comes from [`self_service_index.py`](../scripts/self_service_index.py),
 which reads the GUI code with `ast` on every run. New settings in the Settings,
