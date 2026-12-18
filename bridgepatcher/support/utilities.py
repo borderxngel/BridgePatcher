@@ -126,6 +126,10 @@ def outdated_host_os_warning(global_constants) -> tuple:
     """
     from ..datasets import os_data, smbios_data
 
+    # Hackintoshes match a real model's SMBIOS, but none of this advice applies to them
+    if getattr(global_constants, "host_is_hackintosh", False):
+        return ("", None)
+
     computer = global_constants.computer
     real_model = getattr(computer, "real_model", None)
     custom_model = global_constants.custom_model
@@ -150,6 +154,14 @@ def outdated_host_os_warning(global_constants) -> tuple:
         f"Updating natively to {last_name} first is recommended: it brings the latest firmware "
         f"and security updates that newer macOS versions expect."
     )
+
+    # BridgePatcher's own installer download covers Big Sur and newer; on old
+    # hosts the App Store can fail because of outdated root certificates
+    if last_supported >= os_data.os_data.big_sur:
+        message += (
+            f"\n\nIf the App Store can't download {last_name} on this Mac, use "
+            "Create macOS Installer in the main menu instead."
+        )
 
     if is_t2_mac(real_model):
         message += (

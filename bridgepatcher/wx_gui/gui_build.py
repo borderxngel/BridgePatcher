@@ -7,6 +7,7 @@ import logging
 import threading
 import traceback
 import time
+import subprocess
 import webbrowser
 
 from .. import constants
@@ -174,15 +175,19 @@ class BuildFrame(wx.Frame):
         frame.SetSize((-1, return_button.GetPosition()[1] + return_button.GetSize()[1] + 40))
 
 
-    def _warn_outdated_host_os(self) -> None:
+    def _warn_outdated_host_os(self) -> bool:
         """
         Warn if this Mac runs a macOS older than its last officially supported one
         (and, on unsupported T2 Macs, about bridgeOS firmware). Skipped when building
         for another model, see utilities.outdated_host_os_warning().
+
+        Returns:
+            bool: True to go on with the build, False if the user chose to update
+                  macOS first (Open App Store)
         """
         message, app_store_link = utilities.outdated_host_os_warning(self.constants)
         if message == "":
-            return
+            return True
 
         logging.warning("Host macOS is older than the last officially supported version for this Mac")
 
@@ -193,15 +198,31 @@ class BuildFrame(wx.Frame):
         response = dialog.ShowModal()
         dialog.Destroy()
 
-        if app_store_link and response == wx.ID_YES:
-            webbrowser.open(app_store_link)
+        if not (app_store_link and response == wx.ID_YES):
+            return True
+
+        logging.info("- Opening the App Store, not building OpenCore")
+        # /usr/bin/open instead of webbrowser.open(), see gui_install_oc.py. It also
+        # hands macappstores:// straight to App Store.app through Launch Services.
+        try:
+            subprocess.run(["/usr/bin/open", app_store_link], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=30, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            logging.warning(f"Could not open {app_store_link} in the App Store ({error}), please open it manually")
+        return False
 
 
     def _invoke_build(self) -> None:
         """
         Invokes build function and waits for it to finish
         """
-        self._warn_outdated_host_os()
+        if not self._warn_outdated_host_os():
+            if self.constants.Experimental_Features:
+                self.build_button.Enable()
+                self.return_button.Enable()
+                return
+            self.constants.update_stage = gui_support.AutoUpdateStages.INACTIVE
+            self.on_return_to_main_menu()
+            return
 
         while gui_support.PayloadMount(self.constants, self).is_unpack_finished() is False:
             wx.Yield()
