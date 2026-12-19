@@ -108,6 +108,79 @@ def is_t2_mac(model: str, global_constants=None) -> bool:
     return model in model_array.T2Macs
 
 
+def outdated_host_os_warning(global_constants) -> tuple:
+    """
+    Warn when this Mac runs a macOS older than the last version Apple supports on it.
+
+    Only checks the Mac BridgePatcher is running on: when building for another
+    model (Change Model / --model), the host's macOS says nothing about the target,
+    so no warning is returned. Models Apple still supports (Max OS Supported is
+    max_os) have no "last supported" version and are skipped too.
+
+    On unsupported T2 Macs the message also explains that a Tahoe installation
+    does not update the T2 bridgeOS firmware.
+
+    Returns:
+        tuple: (message, App Store link or None). message is "" when there is
+               nothing to warn about.
+    """
+    from ..datasets import os_data, smbios_data
+
+    # Hackintoshes match a real model's SMBIOS, but none of this advice applies to them
+    if getattr(global_constants, "host_is_hackintosh", False):
+        return ("", None)
+
+    computer = global_constants.computer
+    real_model = getattr(computer, "real_model", None)
+    custom_model = global_constants.custom_model
+
+    if custom_model and custom_model != real_model:
+        return ("", None)
+    if real_model not in smbios_data.smbios_dictionary:
+        return ("", None)
+
+    last_supported = smbios_data.smbios_dictionary[real_model]["Max OS Supported"]
+    detected_os = global_constants.detected_os
+    if last_supported == os_data.os_data.max_os or not detected_os or detected_os >= last_supported:
+        return ("", None)
+
+    last_name = f"macOS {os_data.os_conversion.convert_kernel_to_marketing_name(last_supported)} {os_data.os_conversion.kernel_to_os(last_supported)}"
+    current_name = f"macOS {os_data.os_conversion.convert_kernel_to_marketing_name(detected_os)} {os_data.os_conversion.kernel_to_os(detected_os)}"
+    app_store_link = os_data.app_store_installer_links.get(last_supported)
+
+    message = (
+        f"This Mac ({real_model}) is running {current_name}, but the last macOS version Apple "
+        f"officially supports on it is {last_name}.\n\n"
+        f"Updating natively to {last_name} first is recommended: it brings the latest firmware "
+        f"and security updates that newer macOS versions expect."
+    )
+
+    # BridgePatcher's own installer download covers Big Sur and newer; on old
+    # hosts the App Store can fail because of outdated root certificates
+    if last_supported >= os_data.os_data.big_sur:
+        message += (
+            f"\n\nIf the App Store can't download {last_name} on this Mac, use "
+            "Create macOS Installer in the main menu instead."
+        )
+
+    if is_t2_mac(real_model):
+        message += (
+            "\n\nBefore you start - update T2 bridgeOS firmware\n\n"
+            "Unsupported T2 Macs do not receive T2 bridgeOS (iBridge) firmware updates during a "
+            "macOS Tahoe installation. If your Mac is coming directly from an older macOS version "
+            f"(such as {current_name}), running Tahoe on an outdated "
+            "bridgeOS can break GUI password prompts, System Settings / iCloud sign-in, Touch ID, "
+            "and iPhone Mirroring (even when login and Terminal sudo still work).\n\n"
+            "Check your current T2 firmware version in Terminal with "
+            "'system_profiler SPiBridgeDataType'. Before installing macOS Tahoe, update your T2 "
+            f"firmware to the latest release by installing or updating natively to {last_name} "
+            "first (for example via Option + Command + R Internet Recovery), or by running a "
+            "DFU Revive / Restore from a second Mac."
+        )
+
+    return (message, app_store_link)
+
+
 def macpro71_has_patchable_pcie_expansion(computer) -> bool:
     """
     Return True when a MacPro7,1 has a non-stock PCIe GPU or wireless expansion
