@@ -203,6 +203,7 @@ reword them freely.
     * [Class C handle/selector research and fix analysis](https://github.com/herb2k/DASDBypass) for `AppleKeyStore-Tahoe` on macOS 26 Tahoe
 * [SrDarkWarrior](https://github.com/SrDarkWarrior)
     * real-hardware testing and log captures on `MacBookPro14,3` (T1) for macOS 26 Tahoe Touch ID, Keychain, iCloud sync, and Apple Watch Auto Unlock
+    * root-cause diagnosis and real-hardware verification for the `amfi=0x80` / `Hypervisor.framework` `EXC_GUARD` (`DEALLOC_GAP`) VM crash (#1154) and `AMFIPass` transition (#1157)
 * [Richard-Hanus](https://github.com/Richard-Hanus)
     * real-hardware UEFI diagnostic captures and testing on `MacBookPro15,1` (T2) for macOS 26 Tahoe cold-boot SEP keystore (`SKS`) investigation
 <!-- credit-autofix: new contributors are added above this line -->
