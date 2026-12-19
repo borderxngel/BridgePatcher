@@ -1274,6 +1274,99 @@ def discover_apple_ota_urls(subdir: str) -> list[tuple[str, str, str]]:
     return [(os_ver, build, url) for _, _, os_ver, build, url in candidates]
 
 
+def _parse_positive_int(raw: str | None) -> int:
+    if not raw:
+        return 0
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return 0
+    return max(0, value)
+
+
+def _probe_remote_ota_range(session: requests.Session, url: str) -> tuple[str, int]:
+    """
+    Resolve the final trusted Apple CDN URL and archive size, verifying HTTP byte-range
+    support. Uses a fast HEAD check when the server advertises Accept-Ranges: bytes and
+    Content-Length, and falls back to a 1-byte GET Range probe when mobile hotspots or
+    carrier proxies strip HEAD range headers (or reject HEAD with 405/501).
+    """
+    resolved_url = url
+    content_len = 0
+    try:
+        with session.head(url, timeout=_HTTP_TIMEOUT, allow_redirects=True) as head:
+            if head.status_code not in (405, 501):
+                head.raise_for_status()
+                if not _is_trusted_apple_ota_url(head.url):
+                    raise ValueError(f"Refused redirect to untrusted OTA URL: {head.url}")
+                resolved_url = head.url
+                content_len = _parse_positive_int(head.headers.get("Content-Length"))
+                accept_tokens = [tok.strip().lower() for tok in head.headers.get("Accept-Ranges", "").split(",")]
+                if content_len > 0 and "bytes" in accept_tokens:
+                    return resolved_url, content_len
+    except requests.RequestException as exc:
+        raise ValueError(f"Failed contacting Apple update CDN: {exc}") from exc
+
+    # HEAD omitted Accept-Ranges: bytes or Content-Length (common on phone hotspots /
+    # carrier proxies) or returned 405/501; verify actual 206 Partial Content support
+    # with a 1-byte probe without downloading the full archive.
+    try:
+        with session.get(
+            resolved_url,
+            headers={"Range": "bytes=0-0"},
+            timeout=_HTTP_TIMEOUT,
+            allow_redirects=True,
+            stream=True,
+        ) as probe:
+            if not _is_trusted_apple_ota_url(probe.url):
+                raise ValueError(f"Refused redirect to untrusted OTA URL: {probe.url}")
+            if probe.status_code != 206:
+                raise ValueError(
+                    f"Apple update CDN did not support byte-range requests (HTTP {probe.status_code}). "
+                    "Some phone hotspots or carrier proxies block partial downloads; try a standard Wi-Fi or wired network."
+                )
+
+            probe_cl = probe.headers.get("Content-Length")
+            if probe_cl is not None:
+                try:
+                    probe_cl_int: int | None = int(probe_cl.strip())
+                except ValueError:
+                    probe_cl_int = None
+                if probe_cl_int is not None and probe_cl_int > 1:
+                    raise ValueError("Apple update CDN returned more than 1 byte for a 1-byte Range probe.")
+
+            cr_match = re.match(
+                r"^\s*bytes\s+0-0/(\d+|\*)\s*$",
+                probe.headers.get("Content-Range", ""),
+                re.IGNORECASE,
+            )
+            if cr_match is None:
+                raise ValueError("Apple update CDN returned HTTP 206 without a valid Content-Range header.")
+
+            total_token = cr_match.group(1)
+            total_len = _parse_positive_int(total_token) if total_token != "*" else content_len
+            if total_len <= 0:
+                raise ValueError("Apple update CDN did not report archive Content-Length.")
+
+            sample = b""
+            for chunk in probe.iter_content(chunk_size=2):
+                if not chunk:
+                    continue
+                sample += chunk
+                if len(sample) > 1:
+                    raise ValueError("Apple update CDN returned more than 1 byte for a 1-byte Range probe.")
+            if len(sample) != 1:
+                raise ValueError("Apple update CDN returned an empty 1-byte Range probe response.")
+
+            logging.info(
+                f"- Apple CDN HEAD omitted Accept-Ranges/Content-Length; "
+                f"verified byte-range support via 1-byte Range probe ({total_len} bytes)"
+            )
+            return probe.url, total_len
+    except requests.RequestException as exc:
+        raise ValueError(f"Failed probing Apple update CDN byte-range support: {exc}") from exc
+
+
 def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path) -> tuple[Path, int]:
     """
     Extract usr/share/firmware/wifi/<subdir> directly from an official Apple OTA .zip URL
@@ -1289,19 +1382,7 @@ def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path
 
     with requests.Session() as meta_sess:
         meta_sess.headers["User-Agent"] = network_handler.USER_AGENT
-        try:
-            head = meta_sess.head(url, timeout=_HTTP_TIMEOUT, allow_redirects=True)
-            head.raise_for_status()
-        except requests.RequestException as exc:
-            raise ValueError(f"Failed contacting Apple update CDN: {exc}") from exc
-        if not _is_trusted_apple_ota_url(head.url):
-            raise ValueError(f"Refused redirect to untrusted OTA URL: {head.url}")
-        resolved_url = head.url
-        content_len = int(head.headers.get("Content-Length") or 0)
-        if content_len <= 0:
-            raise ValueError("Apple update CDN did not report archive Content-Length.")
-        if head.headers.get("Accept-Ranges", "").lower() != "bytes":
-            raise ValueError("Apple update CDN did not advertise byte-range support.")
+        resolved_url, content_len = _probe_remote_ota_range(meta_sess, url)
 
         rfh = _HttpRangeFile(meta_sess, resolved_url, content_len)
         with zipfile.ZipFile(rfh, "r") as zf:
