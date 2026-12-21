@@ -58,7 +58,7 @@ OUTAGE_GRACE_PERIOD = timedelta(hours=24)
 REQUEST_TIMEOUT = 8
 
 # The probes run in threads, so they don't share network_handler.SESSION: each one opens its own
-# session (network_handler.new_session()), with the same user agent and Safari TLS fallback
+# session (network_handler.new_session()), with the same user agent and Safari TLS handshake
 
 _GONE_STATUS_CODES = (404, 410, 451)
 
