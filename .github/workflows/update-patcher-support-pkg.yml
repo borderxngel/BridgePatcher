@@ -28,7 +28,10 @@ name: Update PatcherSupportPkg and patch sets
 #
 # Root patches write to the system volume, so a bad patch set can stop a Mac from
 # booting. That's why nothing is pushed to main: every update is a PR that a maintainer
-# tests on real hardware and merges by hand (no auto-merge).
+# tests on real hardware and merges by hand (no auto-merge). The PR is opened as a draft
+# with the "needs hardware test" label, so it can't be merged by accident: GitHub doesn't
+# merge drafts, and hardware-test-gate.yml fails while the label is on the PR. After
+# testing on a Mac, mark the PR ready for review and remove the label.
 #
 # The update runs in a job that can only read the repository, since it reads code from
 # Dortania's repository, runs the (ported) patch sets to list their paths and downloads
@@ -183,10 +186,14 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+      # Creating the "needs hardware test" label if it doesn't exist yet
+      issues: write
     env:
       BASE: ${{ github.event.repository.default_branch }}
       BASE_SHA: ${{ github.sha }}
       PREFIX: bot/update-psp-
+      # hardware-test-gate.yml fails while a PR has this label
+      HW_LABEL: needs hardware test
       GH_REPO: ${{ github.repository }}
       HAS_APP: ${{ vars.UA_APP_ID != '' }}
       CHANGED: ${{ needs.update.outputs.changed }}
@@ -209,6 +216,7 @@ jobs:
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
           permission-pull-requests: write
+          permission-issues: write
 
       - uses: actions/download-artifact@v4
         if: env.CHANGED == 'true'
@@ -300,19 +308,28 @@ jobs:
             echo "> [!IMPORTANT]"
             echo "> Root patches write to the system volume and can stop a Mac from booting. Build this branch, root patch a test Mac (T2 and non-T2, on every macOS version the changed patch sets cover) and check \`--validate\` before merging. This PR is never merged automatically."
             echo
+            echo "This PR is opened as a draft with the \`$HW_LABEL\` label, and the **Hardware test** check fails while the label is on it. After testing on a Mac, mark it ready for review and remove the label."
+            echo
             echo "Every ported commit keeps its Dortania author and names its source in a \`Ported from\` line. Only the patch set part of each upstream commit is ported; files listed above as changed outside the patch sets weren't. A PatcherSupportPkg release Dortania's patch sets don't use yet only changes the source folders the patch sets point to, and only where every path they use for every macOS version matched afterwards. Universal-Binaries.dmg was only pinned after its download matched the digest GitHub publishes for the release asset."
             echo
             echo "Opened by the daily update-patcher-support-pkg run. It's closed automatically when a newer update replaces it or \`$BASE\` is already up to date."
             echo
             echo "<details><summary>Deutsch</summary>"
             echo
-            echo "Automatische Aktualisierung von PatcherSupportPkg und der Root-Patch-Sets auf Dortanias Stand. Jeder portierte Commit behält seinen Dortania-Autor und nennt seine Quelle in einer \`Ported from\`-Zeile. Eine PatcherSupportPkg-Version, die Dortanias Patch-Sets noch nicht nutzen, ändert nur die Quellordner, auf die die Patch-Sets zeigen, und nur, wenn danach jeder Pfad für jede macOS-Version passt; neue Payloads ohne Patch-Set werden nur aufgelistet. Root-Patches schreiben auf das Systemvolume und können einen Mac am Starten hindern: bitte vor dem Mergen diesen Branch bauen, einen Test-Mac (T2 und ohne T2) root-patchen und \`--validate\` prüfen. Der PR wird nie automatisch gemergt und automatisch geschlossen, wenn eine neuere Aktualisierung ihn ersetzt oder \`$BASE\` schon aktuell ist."
+            echo "Automatische Aktualisierung von PatcherSupportPkg und der Root-Patch-Sets auf Dortanias Stand. Jeder portierte Commit behält seinen Dortania-Autor und nennt seine Quelle in einer \`Ported from\`-Zeile. Eine PatcherSupportPkg-Version, die Dortanias Patch-Sets noch nicht nutzen, ändert nur die Quellordner, auf die die Patch-Sets zeigen, und nur, wenn danach jeder Pfad für jede macOS-Version passt; neue Payloads ohne Patch-Set werden nur aufgelistet. Root-Patches schreiben auf das Systemvolume und können einen Mac am Starten hindern: bitte vor dem Mergen diesen Branch bauen, einen Test-Mac (T2 und ohne T2) root-patchen und \`--validate\` prüfen. Der PR wird als Entwurf mit dem Label \`$HW_LABEL\` geöffnet, und der Check **Hardware test** schlägt fehl, solange das Label gesetzt ist: nach dem Test auf einem Mac den PR als bereit markieren und das Label entfernen. Der PR wird nie automatisch gemergt und automatisch geschlossen, wenn eine neuere Aktualisierung ihn ersetzt oder \`$BASE\` schon aktuell ist."
             echo "</details>"
           } > "$RUNNER_TEMP/pr.md"
 
+          label_path="repos/$GITHUB_REPOSITORY/labels/$(jq -rn --arg l "$HW_LABEL" '$l|@uri')"
+          if ! gh api "$label_path" > /dev/null 2>&1; then
+            gh api "repos/$GITHUB_REPOSITORY/labels" -f name="$HW_LABEL" -f color=d93f0b \
+              -f description="Must be tested on a real Mac before merging (blocks hardware-test-gate.yml)" > /dev/null
+            echo "Created the label '$HW_LABEL'."
+          fi
+
           # With GITHUB_TOKEN this needs "Allow GitHub Actions to create and approve
           # pull requests" enabled for the organization AND the repository.
-          if ! url=$(gh pr create --head "$branch" --base "$BASE" \
+          if ! url=$(gh pr create --draft --label "$HW_LABEL" --head "$branch" --base "$BASE" \
                        --title "Update PatcherSupportPkg and patch sets" --body-file "$RUNNER_TEMP/pr.md" 2>"$RUNNER_TEMP/pr_err.txt"); then
             cat "$RUNNER_TEMP/pr_err.txt"
             compare="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$BASE...$branch?expand=1"
