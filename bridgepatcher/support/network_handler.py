@@ -3,6 +3,7 @@ network_handler.py: Library dedicated to Network Handling tasks including downlo
 Refactored: Thread-safe, non-blocking shutdown, and full diagnostic logging preserved.
 """
 
+import os
 import ssl
 import time
 import http.client
@@ -12,6 +13,7 @@ import logging
 import enum
 import hashlib
 import subprocess
+import tempfile
 from typing import Optional, Tuple
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -200,6 +202,43 @@ class BrowserTLSAdapter(requests.adapters.HTTPAdapter):
             response.headers.pop("Content-Length", None)
         response.encoding = requests.utils.get_encoding_from_headers(response.headers)
         return response
+
+
+# Apple's root certificates (Apple Root CA, G2, G3) as macOS ships them. The System Roots
+# keychain is part of the sealed system volume, so nothing on the Mac can swap them.
+APPLE_ROOT_KEYCHAIN = "/System/Library/Keychains/SystemRootCertificates.keychain"
+_apple_root_ca_bundle = None
+
+
+def apple_root_ca_bundle() -> Optional[str]:
+    """
+    Path of a PEM file with Apple's root certificates, for verify= on requests to Apple
+    services whose certificates chain to Apple Root CA (e.g. gdmf.apple.com), which certifi
+    doesn't include. Written once per run to a private temporary folder.
+    Returns None if the certificates can't be read (the caller then uses macOS's own curl).
+    """
+    global _apple_root_ca_bundle
+
+    if _apple_root_ca_bundle and Path(_apple_root_ca_bundle).is_file():
+        return _apple_root_ca_bundle
+    try:
+        result = subprocess.run(
+            ["/usr/bin/security", "find-certificate", "-a", "-c", "Apple Root CA", "-p", APPLE_ROOT_KEYCHAIN],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        logging.warning(f"- Could not read Apple's root certificates: {error}")
+        return None
+    pem = result.stdout
+    if result.returncode != 0 or b"-----BEGIN CERTIFICATE-----" not in pem:
+        logging.warning(f"- Could not read Apple's root certificates (security exited with {result.returncode})")
+        return None
+
+    path = Path(tempfile.mkdtemp(prefix="bridgepatcher-apple-roots-"), "AppleRootCA.pem")
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as bundle:
+        bundle.write(pem)
+    _apple_root_ca_bundle = str(path)
+    return _apple_root_ca_bundle
 
 
 def new_session() -> requests.Session:
