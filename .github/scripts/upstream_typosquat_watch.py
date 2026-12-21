@@ -976,7 +976,7 @@ def scan_fork_sites(found_repos, skip):
             fake.setdefault(repo, {})["fake_404"] = (f"its site {key} serves its own 'not found' page "
                                                      f"(HTTP {r['status']}), so it can switch to real content at any moment")
         if r.get("threats"):  # ClickFix, phishing or malware (ts.site_threats()), BridgePatcher's forks too
-            fake.setdefault(repo, {})["site_threat"] = f"its site {key} harms visitors: {'; '.join(r['threats'])}"
+            fake.setdefault(repo, {})["site_threat"] = f"its site {key} attacks visitors: {'; '.join(r['threats'])}"
         others, _own = ts.fork_downloads(r, repo, host)
         if not (others or r.get("fake404") or r.get("threats")):
             harmless.add(key)  # forks are only listed when deceptive
@@ -989,7 +989,7 @@ def scan_fork_sites(found_repos, skip):
             "title": cell(f"{title} · site of `{repo}`, a fork of `{root}`"
                           + (f"; ⛔ {'; '.join(r['threats'])}" if r.get("threats") else "")
                           + (f"; downloads point to {', '.join(others)}" if others else ""), 160),
-            "status": "🟢 online, ⛔ harms visitors" if r.get("threats") else FAKE_404 if r.get("fake404") else "🟢 online",
+            "status": f"🟢 online, ⛔ {', '.join(ts.attack_names(r['threats']))}" if r.get("threats") else FAKE_404 if r.get("fake404") else "🟢 online",
             "fork": True,  # listed in the lookalike forks issue
         }
     return sites, harmless, fake
@@ -1542,7 +1542,7 @@ def main():
     fork_sites, harmless, site_bad = scan_fork_sites(found_repos, {k.lower() for k in found_sites})
     found_sites.update(undismissed(state, fork_sites))
     seen["sites"] = set(found_sites)
-    # forks whose site serves a fake 404 or harms visitors (ClickFix, phishing, malware) are malicious
+    # forks whose site serves a fake 404 or attacks visitors (ClickFix, phishing, malware) are malicious
     for full, whys in sorted(undismissed(state, site_bad).items()):
         entry = found_repos.get(full) or fork_entry(full, {"parent": ""})
         for field, why in sorted(whys.items()):
