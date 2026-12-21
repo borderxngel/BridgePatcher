@@ -1,6 +1,6 @@
 # BridgePatcher changelog / BridgePatcher-Änderungsprotokoll
 ## 4.0.0.2016000 - 4.0.0 beta 16
-This release closes a security hole in T2 Wi-Fi Firmware Staging, stops the password prompt at the end of every in-app update, fixes T2 Macs whose disk couldn't be decrypted because of leftover spoofed serial numbers, and makes large downloads much more robust. Most changes are by [cook0001](https://github.com/cook0001).
+This release closes a security hole in T2 Wi-Fi Firmware Staging, stops the password prompt at the end of every in-app update, fixes T2 Macs whose disk couldn't be decrypted because of leftover spoofed serial numbers, and makes large downloads much more robust.
 
 This release:
 - fixes a security vulnerability in T2 Wi-Fi Firmware Staging that could make BridgePatcher write files outside its work folder as root. When it extracted firmware from a macOS installer or update, symlinks inside the archive were followed, and so were the hardlinks Apple's firmware folders use. A tampered installer could use them to make root place files anywhere on the system. There's no sign this was used in the wild, but please update. Fixed by [borderxngel](https://github.com/borderxngel) ([GHSA-vj7r-2pf3-mq2j](https://github.com/bridgepatcher/BridgePatcher/security/advisories/GHSA-vj7r-2pf3-mq2j))
