@@ -1942,8 +1942,7 @@ def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path
     total_downloaded = 0
     pending_symlinks: dict[str, str] = {}
 
-    with requests.Session() as meta_sess:
-        meta_sess.headers["User-Agent"] = network_handler.USER_AGENT
+    with network_handler.new_session() as meta_sess:
         resolved_url, content_len = _probe_remote_ota_range(meta_sess, url)
 
         rfh = _HttpRangeFile(meta_sess, resolved_url, content_len)
@@ -1980,8 +1979,7 @@ def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path
         total_downloaded += rfh.bytes_downloaded
 
         def _scan_remote_part(info: zipfile.ZipInfo) -> tuple[list[tuple[str, bytes]], int]:
-            with requests.Session() as part_sess:
-                part_sess.headers["User-Agent"] = network_handler.USER_AGENT
+            with network_handler.new_session() as part_sess:
                 part_fh = _HttpRangeFile(part_sess, resolved_url, content_len)
                 data_off = _zip_member_data_offset(part_fh, info)
                 blocks = _list_pbzx_blocks(part_fh, data_off, info.file_size)
