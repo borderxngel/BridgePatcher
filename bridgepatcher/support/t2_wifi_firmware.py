@@ -53,8 +53,10 @@ _AA_MAGIC_RE = re.compile(rb"(?:YAA1|AA01)")
 _AA_TYPES = frozenset(b"FDLHMBCPS")
 _PBZX_MAX_BLOCK = 256 * 1024 * 1024
 _AA_BIN = Path("/usr/bin/aa")
-# Directories and regular files only: no symlinks, devices, FIFOs or sockets.
-_AA_EXTRACT_ARGS = ("extract", "-afsc-none", "-include-type", "df")
+# Directories, regular files, and relative symlinks (validated and copied as
+# regular files into work_root; devices, FIFOs, and sockets are never extracted).
+_AA_EXTRACT_ARGS = ("extract", "-afsc-none", "-include-type", "dfl")
+_MAX_SYMLINK_HOPS = 16
 _HDIUTIL_BIN = Path("/usr/bin/hdiutil")
 _CURL_BIN = Path("/usr/bin/curl")
 _INSTALLER_PKG_MIN_HEADROOM = 64 * 1024 * 1024
@@ -643,18 +645,118 @@ def _copy_regular_file_no_follow(src: Path, dst: Path) -> None:
             shutil.copyfileobj(src_fh, dst_fh)
 
 
-def _merge_extracted_tree(stage_dir: Path, work_root: Path) -> None:
+def _resolve_archive_symlink_target(rel_parts: tuple[str, ...], raw_target: str) -> str:
     """
-    Copy the regular files of a fresh `aa extract` output directory into work_root.
+    Resolve a relative symlink target lexically within the archive root, rejecting
+    absolute targets, backslashes, NUL bytes, trailing slashes, self-links, and
+    any '..' traversal that escapes the archive root.
+    """
+    rel_str = "/".join(rel_parts)
+    if (
+        not raw_target
+        or "\x00" in raw_target
+        or "\\" in raw_target
+        or raw_target.startswith("/")
+        or raw_target.endswith("/")
+    ):
+        raise ValueError(f"Rejected unsafe symlink in archive: {rel_str} -> {raw_target!r}")
+
+    resolved_parts = list(rel_parts[:-1])
+    for token in raw_target.split("/"):
+        if token == "":
+            raise ValueError(f"Rejected malformed symlink target in archive: {rel_str} -> {raw_target!r}")
+        if token == ".":
+            continue
+        if token == "..":
+            if not resolved_parts:
+                raise ValueError(f"Rejected escaping symlink in archive: {rel_str} -> {raw_target!r}")
+            resolved_parts.pop()
+        else:
+            resolved_parts.append(token)
+
+    if not resolved_parts:
+        raise ValueError(f"Rejected root-targeting symlink in archive: {rel_str} -> {raw_target!r}")
+
+    target_rel = "/".join(resolved_parts)
+    if target_rel == rel_str:
+        raise ValueError(f"Rejected self-referential symlink in archive: {rel_str}")
+    return target_rel
+
+
+def _is_existing_dir_in_root(resolved_root: Path, rel_path: str) -> bool:
+    parts = Path(rel_path).parts
+    parent = _resolve_no_symlink_dir(resolved_root, parts[:-1], create_dirs=False)
+    if parent is None:
+        return False
+    try:
+        return stat.S_ISDIR(os.lstat(parent / parts[-1]).st_mode)
+    except FileNotFoundError:
+        return False
+
+
+def _validate_symlink_graph(
+    symlink_map: dict[str, str],
+    known_dirs: set[str],
+    resolved_root: Path,
+) -> dict[str, str]:
+    """
+    Validate all symlink chains in symlink_map, rejecting loops, excessive depth,
+    and symlinks colliding with or targeting a directory in stage_dir or work_root.
+    Returns {dst_rel: terminal_target_rel}.
+    """
+    resolved_targets: dict[str, str] = {}
+    for dst_rel, first_target in symlink_map.items():
+        if dst_rel in known_dirs or _is_existing_dir_in_root(resolved_root, dst_rel):
+            raise ValueError(f"Rejected symlink colliding with directory in archive: {dst_rel}")
+        seen = {dst_rel}
+        cur = first_target
+        hops = 0
+        while cur in symlink_map:
+            if cur in seen or hops >= _MAX_SYMLINK_HOPS:
+                raise ValueError(f"Rejected symlink loop in archive: {dst_rel}")
+            seen.add(cur)
+            cur = symlink_map[cur]
+            hops += 1
+
+        if cur in known_dirs or _is_existing_dir_in_root(resolved_root, cur):
+            raise ValueError(f"Rejected directory symlink in archive: {dst_rel} -> {cur}")
+
+        resolved_targets[dst_rel] = cur
+    return resolved_targets
+
+
+def _materialize_symlinks(work_root: Path, symlink_map: dict[str, str]) -> None:
+    """
+    Materialize validated intra-archive symlinks into work_root as regular files
+    (mode 0o644) once their terminal regular-file targets have been extracted.
+    """
+    if not symlink_map:
+        return
+    resolved_root = work_root.resolve(strict=True)
+    terminal_map = _validate_symlink_graph(symlink_map, set(), resolved_root)
+    pairs = [(src_rel, dst_rel) for dst_rel, src_rel in terminal_map.items()]
+    _apply_hardlinks(work_root, pairs)
+
+
+def _merge_extracted_tree(
+    stage_dir: Path,
+    work_root: Path,
+    pending_symlinks: dict[str, str] | None = None,
+) -> None:
+    """
+    Copy the regular files of a fresh `aa extract` output directory into work_root
+    and materialize safe intra-archive relative symlinks as regular files.
 
     `aa extract` only ever writes into a new, empty, private directory, so it cannot
-    follow anything planted by an earlier archive. Only directories and regular files
-    are accepted from it; any other entry (symlink, device, FIFO, socket) rejects the
-    whole archive. Files are copied, never linked, so work_root only ever holds real
-    directories and regular files that BridgePatcher created itself.
+    follow anything planted by an earlier archive. Escaping symlinks, directory
+    symlinks, symlink loops, devices, FIFOs, and sockets reject the whole archive
+    before anything is merged. Files are copied, never linked, so work_root only
+    ever holds real directories and regular files that BridgePatcher created itself.
     """
     resolved_root = work_root.resolve(strict=True)
     files: list[tuple[tuple[str, ...], Path]] = []
+    stage_dirs: set[str] = set()
+    stage_symlinks: dict[str, str] = {}
     walk_errors: list[OSError] = []
 
     for dirpath, dirnames, filenames in os.walk(stage_dir, onerror=walk_errors.append, followlinks=False):
@@ -662,14 +764,30 @@ def _merge_extracted_tree(stage_dir: Path, work_root: Path) -> None:
         for name in [*dirnames, *filenames]:
             entry = cur_dir / name
             mode = os.lstat(entry).st_mode
-            if stat.S_ISDIR(mode):
-                continue
             rel_parts = entry.relative_to(stage_dir).parts
-            if not stat.S_ISREG(mode):
-                raise ValueError(f"Rejected unsupported archive entry: {'/'.join(rel_parts)}")
-            files.append((rel_parts, entry))
+            rel_str = "/".join(rel_parts)
+            for idx in range(1, len(rel_parts)):
+                stage_dirs.add("/".join(rel_parts[:idx]))
+            if stat.S_ISDIR(mode):
+                stage_dirs.add(rel_str)
+                continue
+            if stat.S_ISREG(mode):
+                files.append((rel_parts, entry))
+                continue
+            if stat.S_ISLNK(mode):
+                raw_target = os.readlink(entry)
+                stage_symlinks[rel_str] = _resolve_archive_symlink_target(rel_parts, raw_target)
+                continue
+            raise ValueError(f"Rejected unsupported archive entry: {rel_str}")
     if walk_errors:
         raise ValueError(f"Unable to inspect extracted archive directory: {walk_errors[0]}")
+
+    combined_symlinks = dict(pending_symlinks) if pending_symlinks is not None else {}
+    for rel_parts, _ in files:
+        combined_symlinks.pop("/".join(rel_parts), None)
+    combined_symlinks.update(stage_symlinks)
+    if combined_symlinks:
+        _validate_symlink_graph(combined_symlinks, stage_dirs, resolved_root)
 
     for rel_parts, src in files:
         dst_parent = _resolve_no_symlink_dir(resolved_root, rel_parts[:-1], create_dirs=True)
@@ -684,9 +802,22 @@ def _merge_extracted_tree(stage_dir: Path, work_root: Path) -> None:
                 raise ValueError(f"Rejected archive entry replacing a non-file: {'/'.join(rel_parts)}")
             dst.unlink()
         _copy_regular_file_no_follow(src, dst)
+        if pending_symlinks is not None:
+            pending_symlinks.pop("/".join(rel_parts), None)
+
+    if pending_symlinks is not None:
+        pending_symlinks.update(stage_symlinks)
+        _materialize_symlinks(work_root, pending_symlinks)
+    elif stage_symlinks:
+        _materialize_symlinks(work_root, stage_symlinks)
 
 
-def _run_aa_extract(stream: bytes, out_dir: Path, include_paths: list[str]) -> None:
+def _run_aa_extract(
+    stream: bytes,
+    out_dir: Path,
+    include_paths: list[str],
+    pending_symlinks: dict[str, str] | None = None,
+) -> None:
     with tempfile.TemporaryDirectory(prefix=".aa-extract-", dir=out_dir) as stage_str:
         stage_dir = Path(stage_str)
         cmd = _aa_extract_cmd(stage_dir, include_paths)
@@ -694,7 +825,7 @@ def _run_aa_extract(stream: bytes, out_dir: Path, include_paths: list[str]) -> N
         if res.returncode != 0:
             err = res.stderr.decode("utf-8", errors="replace").strip()
             raise ValueError(f"aa extract failed (exit {res.returncode}): {err or 'unknown error'}")
-        _merge_extracted_tree(stage_dir, out_dir)
+        _merge_extracted_tree(stage_dir, out_dir, pending_symlinks=pending_symlinks)
 
 
 def _probe_pbzx_first_path(raw_fh, block_off: int, block_len: int) -> str | None:
@@ -825,11 +956,12 @@ def _extract_prefix_from_stored_payload(
     blocks: list[tuple[int, int]],
     prefix: str,
     out_dir: Path,
+    pending_symlinks: dict[str, str] | None = None,
 ) -> bool:
     stream = _find_prefix_slice_in_stored_payload(raw_fh, blocks, prefix)
     if stream is None:
         return False
-    _run_aa_extract(stream, out_dir, [prefix])
+    _run_aa_extract(stream, out_dir, [prefix], pending_symlinks=pending_symlinks)
     return True
 
 
@@ -838,6 +970,7 @@ def _extract_from_compressed_payload(
     info: zipfile.ZipInfo,
     prefixes: list[str],
     out_dir: Path,
+    pending_symlinks: dict[str, str] | None = None,
 ) -> None:
     """Fallback sequential pbzx stream extraction for deflate-compressed payload.NNN members."""
     with zf.open(info, "r") as stream_in:
@@ -885,7 +1018,7 @@ def _extract_from_compressed_payload(
             if proc.returncode != 0:
                 err = stderr_bytes.decode("utf-8", errors="replace").strip()
                 raise ValueError(f"aa extract failed on {info.filename} (exit {proc.returncode}): {err or 'unknown error'}")
-            _merge_extracted_tree(stage_dir, out_dir)
+            _merge_extracted_tree(stage_dir, out_dir, pending_symlinks=pending_symlinks)
 
 
 def _is_safe_rel_path(rel: str) -> bool:
@@ -973,6 +1106,19 @@ def _apply_hardlinks(work_root: Path, pairs: list[tuple[str, str]]) -> None:
         _copy_regular_file_no_follow(src_leaf, dst_leaf)
 
 
+def _finalize_archive_links(
+    work_root: Path,
+    link_pairs: list[tuple[str, str]],
+    pending_symlinks: dict[str, str],
+) -> None:
+    if link_pairs:
+        _apply_hardlinks(work_root, link_pairs)
+    if pending_symlinks:
+        _materialize_symlinks(work_root, pending_symlinks)
+        if link_pairs:
+            _apply_hardlinks(work_root, link_pairs)
+
+
 def _manifest_contains_prefix(zf: zipfile.ZipFile, manifest_info: zipfile.ZipInfo, target_prefix: str) -> bool:
     """Quick pre-check against AssetData/payloadv2/fixup.manifest to fail fast on non-matching OS installers."""
     raw = zf.read(manifest_info)
@@ -1001,6 +1147,7 @@ def _manifest_contains_prefix(zf: zipfile.ZipFile, manifest_info: zipfile.ZipInf
 def _extract_firmware_from_ota_zip(subdir: str, zip_path: Path, work_root: Path) -> Path:
     target_prefix = f"{SYSTEM_WIFI_FIRMWARE_ROOT}/{subdir}"
     fw_dir = work_root / target_prefix
+    pending_symlinks: dict[str, str] = {}
 
     with zipfile.ZipFile(zip_path, "r") as zf:
         infos = zf.infolist()
@@ -1044,24 +1191,22 @@ def _extract_firmware_from_ota_zip(subdir: str, zip_path: Path, work_root: Path)
                 blocks = _list_pbzx_blocks(raw_fh, data_off, info.file_size)
                 extracted_any = False
                 for prefix in needed_prefixes:
-                    if _extract_prefix_from_stored_payload(raw_fh, blocks, prefix, work_root):
+                    if _extract_prefix_from_stored_payload(raw_fh, blocks, prefix, work_root, pending_symlinks):
                         extracted_any = True
                 if extracted_any:
-                    if link_pairs:
-                        _apply_hardlinks(work_root, link_pairs)
+                    _finalize_archive_links(work_root, link_pairs, pending_symlinks)
                     if fw_dir.is_dir() and verify_firmware_dir(subdir, fw_dir).ok:
                         return fw_dir
 
         # Fallback only if firmware files were still missing and compressed payload parts exist
         for info in compressed_parts:
-            _extract_from_compressed_payload(zf, info, needed_prefixes, work_root)
-            if link_pairs:
-                _apply_hardlinks(work_root, link_pairs)
+            _extract_from_compressed_payload(zf, info, needed_prefixes, work_root, pending_symlinks)
+            _finalize_archive_links(work_root, link_pairs, pending_symlinks)
             if fw_dir.is_dir() and verify_firmware_dir(subdir, fw_dir).ok:
                 return fw_dir
 
-    if link_pairs and work_root.is_dir():
-        _apply_hardlinks(work_root, link_pairs)
+    if work_root.is_dir():
+        _finalize_archive_links(work_root, link_pairs, pending_symlinks)
     return fw_dir
 
 
@@ -1497,6 +1642,7 @@ def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path
     target_prefix = f"{SYSTEM_WIFI_FIRMWARE_ROOT}/{subdir}"
     fw_dir = work_root / target_prefix
     total_downloaded = 0
+    pending_symlinks: dict[str, str] = {}
 
     with requests.Session() as meta_sess:
         meta_sess.headers["User-Agent"] = network_handler.USER_AGENT
@@ -1556,11 +1702,10 @@ def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path
                 for hits, rx_bytes in results:
                     total_downloaded += rx_bytes
                     for pfx, slice_bytes in hits:
-                        _run_aa_extract(slice_bytes, work_root, [pfx])
+                        _run_aa_extract(slice_bytes, work_root, [pfx], pending_symlinks)
                         extracted_any = True
                 if extracted_any:
-                    if link_pairs:
-                        _apply_hardlinks(work_root, link_pairs)
+                    _finalize_archive_links(work_root, link_pairs, pending_symlinks)
                     if fw_dir.is_dir() and verify_firmware_dir(subdir, fw_dir).ok:
                         return fw_dir, total_downloaded
 
@@ -1568,16 +1713,15 @@ def _extract_firmware_from_remote_ota_url(subdir: str, url: str, work_root: Path
             prev_rfh_rx = rfh.bytes_downloaded
             with zipfile.ZipFile(rfh, "r") as zf:
                 for info in compressed_parts:
-                    _extract_from_compressed_payload(zf, info, needed_prefixes, work_root)
-                    if link_pairs:
-                        _apply_hardlinks(work_root, link_pairs)
+                    _extract_from_compressed_payload(zf, info, needed_prefixes, work_root, pending_symlinks)
+                    _finalize_archive_links(work_root, link_pairs, pending_symlinks)
                     if fw_dir.is_dir() and verify_firmware_dir(subdir, fw_dir).ok:
                         total_downloaded += rfh.bytes_downloaded - prev_rfh_rx
                         return fw_dir, total_downloaded
             total_downloaded += rfh.bytes_downloaded - prev_rfh_rx
 
-    if link_pairs and work_root.is_dir():
-        _apply_hardlinks(work_root, link_pairs)
+    if work_root.is_dir():
+        _finalize_archive_links(work_root, link_pairs, pending_symlinks)
     return fw_dir, total_downloaded
 
 
