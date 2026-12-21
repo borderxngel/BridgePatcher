@@ -17,6 +17,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from . import utilities
 from .. import constants
+from ..datasets import safari_tls_data
 
 # Every request goes out with the same Safari user agent, ending in BridgePatcher/<version>,
 # including the AppleDB catalog (sucatalog/products_appledb.py), the T2 Wi-Fi firmware
@@ -31,12 +32,35 @@ SAFARI_USER_AGENT = USER_AGENT
 # from a browser by its handshake alone (its JA3/JA4 fingerprint), whatever the User-Agent says.
 # Certificates are verified as usual. Python's own TLS client is only used without curl_cffi, for
 # requests curl_cffi can't send the same way, and for hosts Safari's handshake can't connect to.
+# The handshake is the one captured from the real Safari (datasets/safari_tls_data.py, kept current
+# by the update-user-agents workflow); before the first capture, curl_cffi's built-in Safari profile.
 BROWSER_TLS_TARGET = "safari"
 # libcurl error codes for certificate problems (CURLE_PEER_FAILED_VERIFICATION, CURLE_SSL_CACERT_BADFILE)
 _CURL_CERTIFICATE_ERRORS = (60, 77)
 # Hosts Safari's handshake couldn't connect to, which get Python's TLS client from then on
 _PYTHON_TLS_HOSTS = set()
 _browser_tls_missing_logged = False
+_browser_tls_profile = None
+
+
+def _get_browser_tls_profile() -> Tuple[object, Optional[str]]:
+    """
+    (impersonate, accept_encoding) for curl_cffi: the captured Safari fingerprint, or the built-in profile
+    """
+    global _browser_tls_profile
+
+    if _browser_tls_profile is not None:
+        return _browser_tls_profile
+    _browser_tls_profile = (BROWSER_TLS_TARGET, None)
+    data = safari_tls_data.SAFARI_TLS
+    if data:
+        try:
+            from curl_cffi.fingerprints import Fingerprint
+            _browser_tls_profile = (Fingerprint(**data["fingerprint"]), data["accept_encoding"] or None)
+            logging.info(f"- Using the TLS handshake captured from Safari {data['safari_version']}")
+        except (ImportError, TypeError, KeyError) as error:
+            logging.warning(f"- Can't use the captured Safari TLS handshake ({error}), using curl_cffi's built-in Safari profile")
+    return _browser_tls_profile
 
 
 class _BrowserTLSStream:
@@ -137,7 +161,9 @@ class BrowserTLSAdapter(requests.adapters.HTTPAdapter):
         headers = {key: value for key, value in request.headers.items() if key.lower() not in ("accept-encoding", "connection", "content-length")}
         proxy = requests.utils.select_proxy(request.url, proxies) if proxies else None
 
-        session = browser_tls.Session(impersonate=BROWSER_TLS_TARGET)
+        impersonate, accept_encoding = _get_browser_tls_profile()
+        options = {"accept_encoding": accept_encoding} if accept_encoding else {}
+        session = browser_tls.Session(impersonate=impersonate)
         try:
             curl_response = session.request(
                 request.method, request.url,
@@ -148,6 +174,7 @@ class BrowserTLSAdapter(requests.adapters.HTTPAdapter):
                 proxy=proxy,
                 allow_redirects=False,  # requests follows redirects itself, through this adapter again
                 stream=True,
+                **options,
             )
         except CurlError as error:
             session.close()
