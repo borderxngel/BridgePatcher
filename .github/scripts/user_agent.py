@@ -84,6 +84,9 @@ OLD_BROWSER_USER_AGENTS: tuple = (
     "Mozilla/5.0 (Windows NT 6.3; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/109.0.0.0 Safari/537.36",  # frozen: Windows 8.1
     # iOS 12, the last for iPhone 5s and 6: Safari 12.1.2
     "Mozilla/5.0 (iPhone; CPU iPhone OS 12_5_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1",  # frozen: iOS 12
+    # iOS 12, the last for iPad Air, iPad mini 2 and 3: Safari 12.1.2 (iPadOS 13 and later send macOS Safari's
+    # user agent by default, already above, or the iPad one above when asked for the mobile site)
+    "Mozilla/5.0 (iPad; CPU OS 12_5_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1",  # frozen: iOS 12 iPad
     # Internet Explorer: 11 (Windows 10, 8.1 and 7), 10 (Windows 8), 9 (Windows 7) and 8 (Windows 7, XP)
     "Mozilla/5.0 (Windows NT 10.0; WOW64; Trident/7.0; rv:11.0) like Gecko",  # frozen: IE 11, Windows 10
     "Mozilla/5.0 (Windows NT 6.3; WOW64; Trident/7.0; rv:11.0) like Gecko",  # frozen: IE 11, Windows 8.1
