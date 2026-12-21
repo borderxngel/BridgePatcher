@@ -122,6 +122,13 @@ OLD_BROWSER_USER_AGENTS: tuple = (
     "Mozilla/5.0 (Windows NT 6.0; rv:52.0) Gecko/20100101 Firefox/52.0",  # frozen: Firefox 52 ESR, Windows Vista 32-bit
     "Mozilla/5.0 (Windows NT 5.1) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/49.0.2623.112 Safari/537.36",  # frozen: Chrome 49, Windows XP
     "Mozilla/5.0 (Windows NT 5.1; rv:52.0) Gecko/20100101 Firefox/52.0",  # frozen: Firefox 52 ESR, Windows XP
+    # TVs. Apple TV has no browser or web view, only Apple's media player, which sends this when it loads
+    # videos; Amazon Fire TV (Android TV based) is its documented Android WebView user agent; Samsung's
+    # Tizen TVs, Samsung Internet for TV's documented format. (Apple Vision Pro sends macOS Safari's user
+    # agent, which is already above.)
+    "AppleCoreMedia/1.0.0.20L563 (Apple TV; U; CPU OS 16_5 like Mac OS X; en_us)",  # frozen: Apple TV media player
+    "Mozilla/5.0 (Linux; U; Android 4.2.2; en-us; AFTB Build/JDQ39) AppleWebKit/534.30 (KHTML, like Gecko) Version/4.0 Mobile Safari/534.30",  # frozen: Fire TV
+    "Mozilla/5.0 (SMART-TV; Linux; Tizen 5.5) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/3.0 Chrome/94.0.4606.31 TV Safari/537.36",  # frozen: Samsung TV
 )
 
 # Tried in this order (typosquat_sites.fetch()): today's browsers first, then the older ones
