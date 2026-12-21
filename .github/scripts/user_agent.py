@@ -147,6 +147,10 @@ OLD_BROWSER_USER_AGENTS: tuple = (
     # Midori 0.4 (WebKitGTK, Linux), the last Midori that named itself in its user agent; later ones send
     # WebKit's, Chrome's or (since Astian's Firefox-based rewrite) Firefox's, already above
     "Mozilla/5.0 (X11; Linux) AppleWebKit/534.26+ Midori/0.4",  # frozen: Midori 0.4, Linux
+    # GNOME Web (Epiphany) and other WebKitGTK browsers on Linux: WebKitGTK sends a fake Safari version of its
+    # own choosing (not Safari's), with or without Epiphany's application token
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15",  # frozen: WebKitGTK, Linux
+    "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15 Epiphany/605.1.15",  # frozen: GNOME Web, Linux
 )
 
 # Tried in this order (typosquat_sites.fetch()): today's browsers first, then the older ones
