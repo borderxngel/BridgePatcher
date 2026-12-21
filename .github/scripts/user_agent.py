@@ -87,6 +87,12 @@ OLD_BROWSER_USER_AGENTS: tuple = (
     "Mozilla/5.0 (compatible; MSIE 9.0; Windows NT 6.1; WOW64; Trident/5.0)",  # frozen: IE 9, Windows 7
     "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.1; WOW64; Trident/4.0)",  # frozen: IE 8, Windows 7
     "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 5.1; Trident/4.0)",  # frozen: IE 8, Windows XP
+    # Windows Vista: IE 9 (its last), IE 8 and IE 7 (what it shipped with), Chrome 49 and Firefox 52 ESR (their last)
+    "Mozilla/5.0 (compatible; MSIE 9.0; Windows NT 6.0; WOW64; Trident/5.0)",  # frozen: IE 9, Windows Vista
+    "Mozilla/4.0 (compatible; MSIE 8.0; Windows NT 6.0; Trident/4.0)",  # frozen: IE 8, Windows Vista
+    "Mozilla/4.0 (compatible; MSIE 7.0; Windows NT 6.0)",  # frozen: IE 7, Windows Vista
+    "Mozilla/5.0 (Windows NT 6.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/49.0.2623.112 Safari/537.36",  # frozen: Chrome 49, Windows Vista
+    "Mozilla/5.0 (Windows NT 6.0; WOW64; rv:52.0) Gecko/20100101 Firefox/52.0",  # frozen: Firefox 52 ESR, Windows Vista
 )
 
 # Tried in this order (typosquat_sites.fetch()): today's browsers first, then the older ones
