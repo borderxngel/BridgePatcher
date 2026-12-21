@@ -845,9 +845,12 @@ def scan_sites(watch):
     found = {}
     for r in results:
         found[r["host"]] = {
-            "title": cell(html.unescape(r["title"])),
+            "title": cell(html.unescape(r["title"])
+                          + (f" · ⛔ {'; '.join(r['threats'])}" if r.get("threats") else ""), 160),
             "downloads": cell(", ".join(r["download_hosts"]) or "no download links", 60),
-            "status": "🟢 online" + (f" (HTTP {r['status']})" if r.get("status") not in (None, 200) else ""),
+            "status": (f"🟢 online, ⛔ {', '.join(ts.attack_names(r['threats']))}" if r.get("threats") else
+                       FAKE_404 if r.get("fake404") else
+                       "🟢 online" + (f" (HTTP {r['status']})" if r.get("status") not in (None, 200) else "")),
             "ips": r.get("ips") or [],
         }
         watch.pop(r["host"], None)  # it has content now, so it's listed normally

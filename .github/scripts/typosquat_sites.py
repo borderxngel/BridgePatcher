@@ -551,30 +551,52 @@ STOCK_PAGES_ERROR = re.compile(r"(?:site|page) not found\s*(?:&middot;|·)\s*git
 SAYS_NOT_FOUND = re.compile(r"\b404\b|not found|page (?:doesn't|does not) exist|\blost\b", re.I)
 
 
+def is_fake_404(host, status, page, need_marker=False):
+    """Does a page claim "not found" while it's the owner's own page (see watched_state())? So it is for an
+    error status with a page that isn't the host's stock one (off GitHub, only if it shows something of the
+    project), and for a working page whose title or heading says "not found". With need_marker (lookalike
+    candidates, not watched addresses), only pages that show something of the project count, apart from a
+    custom 404 on a GitHub Pages account."""
+    if not status:
+        return False
+    low = fold(page)
+    of_project = any(m in low for m in MARKERS) or bool(OCLP_NAMES.search(low) or DOWNLOAD_EXT.search(page))
+    if status >= 400:
+        if not page.strip() or STOCK_PAGES_ERROR.search(page):
+            return False
+        return host.endswith(".github.io") or of_project
+    title = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
+    heading = re.search(r"<h1[^>]*>(.*?)</h1>", page, re.I | re.S)
+    shown = " ".join(TAG.sub(" ", x.group(1)) for x in (title, heading) if x)
+    return bool(SAYS_NOT_FOUND.search(shown)) and (of_project or not need_marker)
+
+
+def uncloak(url, host, need_marker=False):
+    """A site that shows the default user agent a fake 404 may show real visitors something else (cloaking).
+    Tries the browsers' user agents (BROWSER_USER_AGENTS), each as if coming from a search engine, and
+    returns (status, final_url, html, user agent) for the first that gets a real page, or None."""
+    for agent in BROWSER_USER_AGENTS:
+        status, final, page, _why, _refused = _fetch_as(url, host, agent, 2_000_000, True, False)
+        if status and status < 400 and page.strip() and not is_fake_404(host, status, page, need_marker):
+            print(f"  {host} shows a fake 404 to the default user agent, but a real page to {agent[:60]}...")
+            HOST_UA[host] = agent
+            return status, final, page, agent
+    return None
+
+
 def watched_state(host, status, page):
     """"down", "live" or "fake404" for a watched address.
 
     down: no response, or an error status with GitHub Pages' stock error page (or, off GitHub,
     an error page that shows nothing of the project). fake404: a page of the owner's own that
     claims "not found", by status or by content, e.g. a custom 404.html deployed to the account:
-    the site is set up and can switch content at any moment. live: anything else."""
-    if not status:
+    the site is set up and can switch content at any moment (see is_fake_404()). live: anything else."""
+    if is_fake_404(host, status, page):
+        return "fake404"
+    if not status or status >= 400:
         confirm_down(host)
         return "down"
-    if status >= 400:
-        if not page.strip() or STOCK_PAGES_ERROR.search(page):
-            confirm_down(host)
-            return "down"
-        if not host.endswith(".github.io"):
-            low = fold(page)
-            if not (any(m in low for m in MARKERS) or OCLP_NAMES.search(low) or DOWNLOAD_EXT.search(page)):
-                confirm_down(host)
-                return "down"  # an ordinary error page of some web host
-        return "fake404"
-    title = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
-    heading = re.search(r"<h1[^>]*>(.*?)</h1>", page, re.I | re.S)
-    shown = " ".join(TAG.sub(" ", x.group(1)) for x in (title, heading) if x)
-    return "fake404" if SAYS_NOT_FOUND.search(shown) else "live"
+    return "live"
 
 
 def inspect_watched(host, path, mark, repo=None, need_marker=False, report_down=False):
@@ -584,6 +606,11 @@ def inspect_watched(host, path, mark, repo=None, need_marker=False, report_down=
     (key <address>#down); it gets its own issue (<address>#live) when it goes live."""
     status, final, page = fetch(f"https://{host}{path}", error_body=True)
     state = watched_state(host, status, page)
+    cloaked = uncloak(f"https://{host}{path}", host) if state == "fake404" else None
+    if cloaked:
+        # The fake 404 hides a real page from bots: the real page is what gets checked (status stays the
+        # fake 404's, as reported)
+        _real_status, final, page, _agent = cloaked
     if state == "down":
         print(f"Watched address {host}{path} is down ({status or 'no response'})")
         summary(f"- `{host}{path}` (watched" + (f", site of {repo}" if repo else "")
@@ -598,6 +625,8 @@ def inspect_watched(host, path, mark, repo=None, need_marker=False, report_down=
         }
     low = fold(page)
     threats = site_threats(page, final) if page else []
+    if cloaked:
+        threats.insert(0, attack("cloaking", "shows bots a fake 404 page and real visitors another page"))
     if threats:
         print(f"::warning::{host}{path}" + (f" ({repo})" if repo else "") + f" attacks its visitors: {'; '.join(threats)}")
         summary(f"- `{host}{path}` (watched): ⛔ {'; '.join(threats)}")
@@ -822,18 +851,20 @@ ATTACKS = {
     "fake_update": ("Fake browser update (drive-by)", "T1189"),
     "obfuscation": ("Obfuscated script loader", "T1027"),
     "cryptojacking": ("Cryptojacking", "T1496"),
+    # Showing scanners and bots something else than visitors; ATT&CK has no technique of its own for it
+    "cloaking": ("Cloaking (fake 404 for bots)", None),
 }
 
 
 def attack(kind, detail):
     """A site_threats() finding: the kind of attack, its ATT&CK technique and what the site does."""
     name, technique = ATTACKS[kind]
-    return f"{name} [{technique}]: {detail}"
+    return f"{name}{f' [{technique}]' if technique else ''}: {detail}"
 
 
 def attack_names(threats):
     """The kinds of attack in site_threats() findings, each once, in order."""
-    return list(dict.fromkeys(t.split(" [", 1)[0] for t in threats))
+    return list(dict.fromkeys(re.split(r" \[|: ", t, maxsplit=1)[0] for t in threats))
 
 
 # ------------------------------------------------- what malware a site hosts --
@@ -1106,13 +1137,25 @@ def inspect(host, path):
     ips = resolve(host)
     if not ips:
         return None
-    status, final, page = fetch(f"https://{host}{path}")
-    if not page:
-        status, final, page = fetch(f"http://{host}{path}")
+    status, final, page = fetch(f"https://{host}{path}", error_body=True)
+    if not page or (status >= 400 and not is_fake_404(host, status, page, need_marker=True)):
+        plain = fetch(f"http://{host}{path}", error_body=True)
+        if plain[2]:
+            status, final, page = plain
     if not page:
         return None
+    # A fake 404 (the owner's own "not found" page, see is_fake_404()): the site is set up and can switch
+    # to real content at any moment, or shows real visitors something else (see uncloak())
+    fake404 = is_fake_404(host, status, page, need_marker=True)
+    cloaked = uncloak(final, host, need_marker=True) if fake404 else None
+    if cloaked:
+        _real_status, final, page, _agent = cloaked  # status stays the fake 404's, as reported
+    elif status and status >= 400 and not fake404:
+        return None  # an ordinary error page
     low = fold(page)
     hits = [m for m in MARKERS if m in low]
+    if not hits and fake404:
+        hits = ["serves a fake 404 at a lookalike address"]
     if not hits:
         former = former_name_in_host(host)
         if not former:
@@ -1120,7 +1163,13 @@ def inspect(host, path):
         hits = [f"former project name in the address ({', '.join(former)})"]
     title = re.search(r"<title[^>]*>(.*?)</title>", page, re.I | re.S)
     dl_hosts = sorted({describe_host(u) for u in download_links(page, final)})
+    threats = site_threats(page, final)
+    if cloaked:
+        threats.insert(0, attack("cloaking", "shows bots a fake 404 page and real visitors another page"))
+    if fake404:
+        print(f"Lookalike {host}{path} serves a fake 404 (HTTP {status})" + (", hiding a real page" if cloaked else ""))
     return {
+        "fake404": fake404, "threats": threats,
         "host": host, "url": final, "status": status, "ips": ips,
         "title": re.sub(r"\s+", " ", title.group(1)).strip()[:150] if title else "",
         "markers": hits, "download_hosts": dl_hosts,
