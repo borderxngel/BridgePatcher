@@ -6,6 +6,7 @@ subprocess_wrapper.py: Wrapper for subprocess module to better handle errors and
 import ctypes
 import enum
 import logging
+import math
 import subprocess
 import os
 import tempfile
@@ -116,7 +117,6 @@ class _XPCBlockLiteral(ctypes.Structure):
 
 _xpc_init_lock = threading.Lock()
 _xpc_runtime = None
-_xpc_leaked_sems = []
 
 
 def _load_xpc():
@@ -139,8 +139,8 @@ def _load_xpc():
         lib.xpc_connection_set_context.restype = None
         lib.xpc_connection_set_finalizer_f.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         lib.xpc_connection_set_finalizer_f.restype = None
-        lib.xpc_connection_resume.argtypes = [ctypes.c_void_p]
-        lib.xpc_connection_resume.restype = None
+        lib.xpc_connection_activate.argtypes = [ctypes.c_void_p]
+        lib.xpc_connection_activate.restype = None
         lib.xpc_connection_cancel.argtypes = [ctypes.c_void_p]
         lib.xpc_connection_cancel.restype = None
         lib.xpc_connection_send_message_with_reply_sync.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
@@ -186,6 +186,8 @@ def _load_xpc():
         lib.dispatch_semaphore_wait.restype = ctypes.c_long
         lib.dispatch_time.argtypes = [ctypes.c_uint64, ctypes.c_int64]
         lib.dispatch_time.restype = ctypes.c_uint64
+        lib.dispatch_retain.argtypes = [ctypes.c_void_p]
+        lib.dispatch_retain.restype = None
         lib.dispatch_release.argtypes = [ctypes.c_void_p]
         lib.dispatch_release.restype = None
 
@@ -203,6 +205,7 @@ def _load_xpc():
         def _on_finalize(context_ptr):
             if context_ptr:
                 lib.dispatch_semaphore_signal(context_ptr)
+                lib.dispatch_release(context_ptr)
 
         block_desc = _XPCBlockDescriptor(
             0,
@@ -253,6 +256,11 @@ def _xpc_send_request(
     the daemon. Returns (status, payload) where status is one of:
       "ok", "interrupted", "timeout", "unavailable".
     """
+    if timeout is not None:
+        timeout = float(timeout)
+        if math.isnan(timeout):
+            raise ValueError("timeout must not be NaN")
+
     try:
         rt = _load_xpc()
     except OSError as error:
@@ -269,7 +277,7 @@ def _xpc_send_request(
 
     args_array = None
     conn = None
-    conn_activated = False
+    conn_configured = False
     sem = None
     reply = None
     watchdog = None
@@ -292,8 +300,8 @@ def _xpc_send_request(
         lib.xpc_dictionary_set_bool(msg, b"capture_stderr", bool(capture_stderr))
         if stdin_bytes:
             lib.xpc_dictionary_set_data(msg, b"stdin", stdin_bytes, len(stdin_bytes))
-        if timeout is not None:
-            lib.xpc_dictionary_set_double(msg, b"timeout", float(timeout))
+        if timeout is not None and math.isfinite(timeout):
+            lib.xpc_dictionary_set_double(msg, b"timeout", timeout)
 
         sem = lib.dispatch_semaphore_create(0)
         if not sem:
@@ -305,8 +313,8 @@ def _xpc_send_request(
         lib.xpc_connection_set_event_handler(conn, ctypes.byref(rt["event_block"]))
         lib.xpc_connection_set_context(conn, sem)
         lib.xpc_connection_set_finalizer_f(conn, rt["on_finalize"])
-        lib.xpc_connection_resume(conn)
-        conn_activated = True
+        conn_configured = True
+        lib.xpc_connection_activate(conn)
 
         def _cancel_conn(from_watchdog: bool = False) -> None:
             nonlocal conn_canceled, watchdog_fired
@@ -318,10 +326,10 @@ def _xpc_send_request(
                 conn_canceled = True
                 lib.xpc_connection_cancel(conn)
 
-        if timeout is not None:
+        if timeout is not None and math.isfinite(timeout):
             # Daemon enforces the command timeout itself; the client watchdog only
             # unblocks if the daemon stops responding altogether.
-            watchdog = threading.Timer(max(float(timeout), 0.1) + 5.0, _cancel_conn, kwargs={"from_watchdog": True})
+            watchdog = threading.Timer(max(timeout, 0.1) + 5.0, _cancel_conn, kwargs={"from_watchdog": True})
             watchdog.daemon = True
             watchdog.start()
 
@@ -372,11 +380,12 @@ def _xpc_send_request(
         if msg:
             lib.xpc_release(msg)
         if conn:
-            if not conn_activated:
+            if not conn_configured:
                 lib.xpc_connection_set_event_handler(conn, ctypes.byref(rt["event_block"]))
                 lib.xpc_connection_set_context(conn, sem)
                 lib.xpc_connection_set_finalizer_f(conn, rt["on_finalize"])
-                lib.xpc_connection_resume(conn)
+            lib.dispatch_retain(sem)
+            lib.xpc_connection_activate(conn)
             with conn_lock:
                 if not conn_canceled:
                     conn_canceled = True
@@ -384,12 +393,10 @@ def _xpc_send_request(
                 conn_released = True
                 lib.xpc_release(conn)
             # Wait for _xpc_connection_dispose to finish delivering XPC_ERROR_CONNECTION_INVALID,
-            # releasing event_block, and running the connection finalizer.
-            wait_rc = lib.dispatch_semaphore_wait(sem, lib.dispatch_time(0, 2_000_000_000))
-            if wait_rc == 0:
-                lib.dispatch_release(sem)
-            else:
-                _xpc_leaked_sems.append(sem)
+            # releasing event_block, and running the connection finalizer (which signals and
+            # releases its retained reference to sem).
+            lib.dispatch_semaphore_wait(sem, lib.dispatch_time(0, 2_000_000_000))
+            lib.dispatch_release(sem)
         elif sem:
             lib.dispatch_release(sem)
 
@@ -399,6 +406,14 @@ def run(*args, **kwargs):
     Basic subprocess.run wrapper.
     """
     return subprocess.run(*args, **kwargs)
+
+
+def _normalize_arg(arg) -> str:
+    if isinstance(arg, os.PathLike):
+        arg = os.fspath(arg)
+    if isinstance(arg, (bytes, bytearray)):
+        return os.fsdecode(bytes(arg))
+    return str(arg)
 
 
 def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.CompletedProcess]:
@@ -422,13 +437,6 @@ def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.C
             f"(daemon plist: {BRIDGEPATCHER_PRIVILEGED_HELPER_PLIST})."
         )
         return None
-
-    def _normalize_arg(arg) -> str:
-        if isinstance(arg, os.PathLike):
-            arg = os.fspath(arg)
-        if isinstance(arg, (bytes, bytearray)):
-            return os.fsdecode(arg)
-        return str(arg)
 
     normalized = [_normalize_arg(arg) for arg in command]
     if not normalized:
@@ -487,8 +495,12 @@ def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.C
             b"Invalid UTF-8 argument",
         )
 
-    if timeout is not None and float(timeout) <= 0:
-        raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
+    if timeout is not None:
+        timeout_val = float(timeout)
+        if math.isnan(timeout_val):
+            raise ValueError("timeout must not be NaN")
+        if timeout_val <= 0:
+            raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
 
     raw_input = kwargs.get("input")
     if raw_input is None:
@@ -577,14 +589,15 @@ def run_as_root(*args, **kwargs):
     """
     reason: str = "BridgePatcher needs your administrative password to run a command"
     # Check if first argument exists
-    if not Path(args[0][0]).exists():
-        raise FileNotFoundError(f"File not found: {args[0][0]}")
+    first_arg = _normalize_arg(args[0][0])
+    if not Path(first_arg).exists():
+        raise FileNotFoundError(f"File not found: {first_arg}")
 
     _command = list(args[0])
 
     # If we are already running as root (e.g. launched via sudo), bypass the Helper Tool
     if os.geteuid() == 0:
-        return subprocess.run(_command, **kwargs)
+        return subprocess.run([bytes(a) if isinstance(a, bytearray) else a for a in _command], **kwargs)
 
     result = _run_via_privileged_helper(_command, **kwargs)
     if result is not None:
@@ -602,13 +615,14 @@ def run_as_root_without_prompt(*args, **kwargs) -> Optional[subprocess.Completed
     administrator password prompt (already root, or via the Privileged Helper
     XPC LaunchDaemon). Returns None when elevation would require a prompt.
     """
-    if not Path(args[0][0]).exists():
-        raise FileNotFoundError(f"File not found: {args[0][0]}")
+    first_arg = _normalize_arg(args[0][0])
+    if not Path(first_arg).exists():
+        raise FileNotFoundError(f"File not found: {first_arg}")
 
     _command = list(args[0])
 
     if os.geteuid() == 0:
-        return subprocess.run(_command, **kwargs)
+        return subprocess.run([bytes(a) if isinstance(a, bytearray) else a for a in _command], **kwargs)
 
     return _run_via_privileged_helper(_command, **kwargs)
 
