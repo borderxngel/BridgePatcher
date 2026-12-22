@@ -849,7 +849,9 @@ def mount_dmg(
             stderr=f"hdiutil attach timed out after {HDIUTIL_ATTACH_TIMEOUT} seconds".encode(),
         )
 
-    if process.returncode == 0 or admin_password_prompt is None:
+    # Already root (e.g. pre-login LaunchDaemon): retrying via the helper or
+    # Authorization Services cannot elevate further and would attempt a GUI prompt.
+    if process.returncode == 0 or admin_password_prompt is None or os.geteuid() == 0:
         return subprocess.CompletedProcess(args=cmd, returncode=process.returncode, stdout=stdout)
 
     # Privilege error patterns across macOS versions / POSIX:
