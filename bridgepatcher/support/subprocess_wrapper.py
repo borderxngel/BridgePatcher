@@ -101,6 +101,7 @@ class _XPCBlockDescriptor(ctypes.Structure):
 
 
 _XPC_EVENT_CALLBACK = ctypes.CFUNCTYPE(None, ctypes.c_void_p, ctypes.c_void_p)
+_XPC_FINALIZER = ctypes.CFUNCTYPE(None, ctypes.c_void_p)
 
 
 class _XPCBlockLiteral(ctypes.Structure):
@@ -110,13 +111,12 @@ class _XPCBlockLiteral(ctypes.Structure):
         ("reserved", ctypes.c_int32),
         ("invoke", _XPC_EVENT_CALLBACK),
         ("descriptor", ctypes.POINTER(_XPCBlockDescriptor)),
-        ("invalidated_sem", ctypes.c_void_p),
     ]
 
 
 _xpc_init_lock = threading.Lock()
 _xpc_runtime = None
-_xpc_leaked_blocks = []
+_xpc_leaked_sems = []
 
 
 def _load_xpc():
@@ -135,6 +135,10 @@ def _load_xpc():
         lib.xpc_connection_create_mach_service.restype = ctypes.c_void_p
         lib.xpc_connection_set_event_handler.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
         lib.xpc_connection_set_event_handler.restype = None
+        lib.xpc_connection_set_context.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.xpc_connection_set_context.restype = None
+        lib.xpc_connection_set_finalizer_f.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        lib.xpc_connection_set_finalizer_f.restype = None
         lib.xpc_connection_resume.argtypes = [ctypes.c_void_p]
         lib.xpc_connection_resume.restype = None
         lib.xpc_connection_cancel.argtypes = [ctypes.c_void_p]
@@ -192,17 +196,29 @@ def _load_xpc():
         global_block_isa = ctypes.addressof(ctypes.c_void_p.in_dll(lib, "_NSConcreteGlobalBlock"))
 
         @_XPC_EVENT_CALLBACK
-        def _on_event(block_ptr, event_ptr):
-            if event_ptr == error_invalid and block_ptr:
-                blk = ctypes.cast(block_ptr, ctypes.POINTER(_XPCBlockLiteral)).contents
-                if blk.invalidated_sem:
-                    lib.dispatch_semaphore_signal(blk.invalidated_sem)
+        def _on_event(_block_ptr, _event_ptr):
+            return
+
+        @_XPC_FINALIZER
+        def _on_finalize(context_ptr):
+            if context_ptr:
+                lib.dispatch_semaphore_signal(context_ptr)
 
         block_desc = _XPCBlockDescriptor(
             0,
             ctypes.sizeof(_XPCBlockLiteral),
             b'v16@?0@"NSObject<OS_xpc_object>"8',
             None,
+        )
+        # Immortal process-lifetime global block: libxpc's _Block_release() in
+        # _xpc_connection_dispose reads handler->flags after the final event
+        # callback returns, so the block buffer must never be per-call local memory.
+        event_block = _XPCBlockLiteral(
+            global_block_isa,
+            _BLOCK_IS_GLOBAL | _BLOCK_HAS_SIGNATURE,
+            0,
+            _on_event,
+            ctypes.pointer(block_desc),
         )
 
         _xpc_runtime = {
@@ -213,7 +229,9 @@ def _load_xpc():
             "type_error": type_error,
             "global_block_isa": global_block_isa,
             "on_event": _on_event,
+            "on_finalize": _on_finalize,
             "block_desc": block_desc,
+            "event_block": event_block,
         }
         return _xpc_runtime
 
@@ -251,6 +269,7 @@ def _xpc_send_request(
 
     args_array = None
     conn = None
+    conn_activated = False
     sem = None
     reply = None
     watchdog = None
@@ -277,20 +296,17 @@ def _xpc_send_request(
             lib.xpc_dictionary_set_double(msg, b"timeout", float(timeout))
 
         sem = lib.dispatch_semaphore_create(0)
-        blk = _XPCBlockLiteral(
-            rt["global_block_isa"],
-            _BLOCK_IS_GLOBAL | _BLOCK_HAS_SIGNATURE,
-            0,
-            rt["on_event"],
-            ctypes.pointer(rt["block_desc"]),
-            sem,
-        )
+        if not sem:
+            return ("unavailable", None)
 
         conn = lib.xpc_connection_create_mach_service(svc, None, flags)
         if not conn:
             return ("unavailable", None)
-        lib.xpc_connection_set_event_handler(conn, ctypes.byref(blk))
+        lib.xpc_connection_set_event_handler(conn, ctypes.byref(rt["event_block"]))
+        lib.xpc_connection_set_context(conn, sem)
+        lib.xpc_connection_set_finalizer_f(conn, rt["on_finalize"])
         lib.xpc_connection_resume(conn)
+        conn_activated = True
 
         def _cancel_conn(from_watchdog: bool = False) -> None:
             nonlocal conn_canceled, watchdog_fired
@@ -356,20 +372,24 @@ def _xpc_send_request(
         if msg:
             lib.xpc_release(msg)
         if conn:
+            if not conn_activated:
+                lib.xpc_connection_set_event_handler(conn, ctypes.byref(rt["event_block"]))
+                lib.xpc_connection_set_context(conn, sem)
+                lib.xpc_connection_set_finalizer_f(conn, rt["on_finalize"])
+                lib.xpc_connection_resume(conn)
             with conn_lock:
                 if not conn_canceled:
                     conn_canceled = True
                     lib.xpc_connection_cancel(conn)
-            # Wait for the terminal XPC_ERROR_CONNECTION_INVALID callback so the
-            # event handler never touches blk/sem after this frame returns.
-            wait_rc = lib.dispatch_semaphore_wait(sem, lib.dispatch_time(0, 2_000_000_000))
-            with conn_lock:
                 conn_released = True
                 lib.xpc_release(conn)
+            # Wait for _xpc_connection_dispose to finish delivering XPC_ERROR_CONNECTION_INVALID,
+            # releasing event_block, and running the connection finalizer.
+            wait_rc = lib.dispatch_semaphore_wait(sem, lib.dispatch_time(0, 2_000_000_000))
             if wait_rc == 0:
                 lib.dispatch_release(sem)
             else:
-                _xpc_leaked_blocks.append((blk, sem))
+                _xpc_leaked_sems.append(sem)
         elif sem:
             lib.dispatch_release(sem)
 
@@ -403,29 +423,20 @@ def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.C
         )
         return None
 
-    normalized = [os.fspath(arg) if isinstance(arg, os.PathLike) else str(arg) for arg in command]
+    def _normalize_arg(arg) -> str:
+        if isinstance(arg, os.PathLike):
+            arg = os.fspath(arg)
+        if isinstance(arg, (bytes, bytearray)):
+            return os.fsdecode(arg)
+        return str(arg)
+
+    normalized = [_normalize_arg(arg) for arg in command]
     if not normalized:
         return None
-    if any("\x00" in arg for arg in normalized):
-        logging.error("Privileged Helper Tool refused argument containing NUL byte.")
-        return subprocess.CompletedProcess(
-            args=command,
-            returncode=PrivilegedHelperErrorCodes.BRIDGEPATCHER_PHT_ERROR_COMMAND_NOT_ALLOWED.value,
-            stdout=b"",
-            stderr=b"Argument contains NUL byte",
-        )
 
-    text_mode = bool(kwargs.get("text") or kwargs.get("universal_newlines") or kwargs.get("encoding"))
+    text_mode = bool(kwargs.get("text") or kwargs.get("universal_newlines") or kwargs.get("encoding") or kwargs.get("errors"))
     encoding = kwargs.get("encoding") or "utf-8"
     errors = kwargs.get("errors") or "replace"
-
-    raw_input = kwargs.get("input")
-    if raw_input is None:
-        stdin_bytes = None
-    elif isinstance(raw_input, (bytes, bytearray)):
-        stdin_bytes = bytes(raw_input)
-    else:
-        stdin_bytes = str(raw_input).encode(encoding, errors)
 
     capture_output = bool(kwargs.get("capture_output", False))
     stdout_spec = kwargs.get("stdout")
@@ -434,6 +445,58 @@ def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.C
     capture_stdout = capture_output or stdout_spec == subprocess.PIPE
     capture_stderr = (not merge_stderr) and (capture_output or stderr_spec == subprocess.PIPE)
     timeout = kwargs.get("timeout")
+
+    def _format_stream(raw: bytes, captured: bool):
+        if not captured:
+            return None
+        if text_mode:
+            return raw.decode(encoding, errors)
+        return raw
+
+    def _build_refusal_result(returncode: int, err_bytes: bytes, raw_stdout: bytes = b"") -> subprocess.CompletedProcess:
+        if merge_stderr:
+            combined = raw_stdout + err_bytes if raw_stdout else err_bytes
+            out_val = _format_stream(combined, capture_stdout)
+            err_val = None
+        else:
+            out_val = _format_stream(raw_stdout, capture_stdout)
+            err_val = _format_stream(err_bytes, capture_stderr)
+        if kwargs.get("check"):
+            raise subprocess.CalledProcessError(returncode, command, output=out_val, stderr=err_val)
+        return subprocess.CompletedProcess(
+            args=command,
+            returncode=returncode,
+            stdout=out_val,
+            stderr=err_val,
+        )
+
+    if any("\x00" in arg for arg in normalized):
+        logging.error("Privileged Helper Tool refused argument containing NUL byte.")
+        return _build_refusal_result(
+            PrivilegedHelperErrorCodes.BRIDGEPATCHER_PHT_ERROR_COMMAND_NOT_ALLOWED.value,
+            b"Argument contains NUL byte",
+        )
+
+    try:
+        for arg in normalized:
+            arg.encode("utf-8")
+    except UnicodeEncodeError:
+        logging.error("Privileged Helper Tool refused non-UTF-8 argument.")
+        return _build_refusal_result(
+            PrivilegedHelperErrorCodes.BRIDGEPATCHER_PHT_ERROR_COMMAND_NOT_ALLOWED.value,
+            b"Invalid UTF-8 argument",
+        )
+
+    if timeout is not None and float(timeout) <= 0:
+        raise subprocess.TimeoutExpired(cmd=command, timeout=timeout)
+
+    raw_input = kwargs.get("input")
+    if raw_input is None:
+        stdin_bytes = None
+    elif isinstance(raw_input, (bytes, bytearray)):
+        stdin_bytes = bytes(raw_input)
+    else:
+        stdin_bytes = str(raw_input).encode(encoding, errors)
 
     status, payload = _xpc_send_request(
         normalized,
@@ -460,13 +523,6 @@ def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.C
         logging.warning("Privileged Helper Tool XPC service is unavailable, falling back to administrator prompt.")
         return None
 
-    def _format_stream(raw: bytes, captured: bool):
-        if not captured:
-            return None
-        if text_mode:
-            return raw.decode(encoding, errors)
-        return raw
-
     stdout_val = _format_stream(payload["stdout"], capture_stdout)
     stderr_val = _format_stream(payload["stderr"], capture_stderr)
 
@@ -476,25 +532,23 @@ def _run_via_privileged_helper(command: list, **kwargs) -> Optional[subprocess.C
     helper_error = payload["helper_error"]
     if helper_error != 0:
         _helper_error = __resolve_privileged_helper_errors(helper_error) or str(helper_error)
+        err_msg = payload["error_message"]
+        detail = f": {err_msg}" if err_msg else ""
         if helper_error in _HELPER_REFUSAL_ERRORS:
             logging.error(
-                f"Privileged Helper Tool refused to run {normalized[0]} ({_helper_error}), "
+                f"Privileged Helper Tool refused to run {normalized[0]} ({_helper_error}){detail}, "
                 "not retrying with administrator privileges."
             )
-            return subprocess.CompletedProcess(
-                args=command,
-                returncode=helper_error,
-                stdout=stdout_val,
-                stderr=stderr_val,
-            )
+            refusal_err = payload["stderr"] or err_msg.encode(encoding, errors)
+            return _build_refusal_result(helper_error, refusal_err, raw_stdout=payload["stdout"])
         if helper_error in _HELPER_PERMANENT_ERRORS:
             _privileged_helper_unusable = True
             logging.error(
-                f"Privileged Helper Tool rejected this build ({_helper_error}), "
+                f"Privileged Helper Tool rejected this build ({_helper_error}){detail}, "
                 "not using it for the rest of this session."
             )
         else:
-            logging.error(f"Privileged Helper Tool failed ({_helper_error}): {payload['error_message']}")
+            logging.error(f"Privileged Helper Tool failed ({_helper_error}){detail}")
         return None
 
     term_signal = payload["termination_signal"]
