@@ -160,7 +160,7 @@ class InitializeLoggingSupport:
                     continue
 
                 try:
-                    st = file.stat()
+                    st = file.lstat()
                 except OSError:
                     # Another LaunchAgent starting at the same time may have pruned it
                     continue

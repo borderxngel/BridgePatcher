@@ -131,16 +131,16 @@ class TestLoggingHandlerConcurrentCleanup(unittest.TestCase):
                 created.append(p)
 
             vanished = created[0]
-            real_stat = Path.stat
+            real_lstat = Path.lstat
 
-            def racing_stat(path_self, *args, **kwargs):
+            def racing_lstat(path_self, *args, **kwargs):
                 if path_self == vanished:
                     raise FileNotFoundError(2, "No such file or directory", str(path_self))
-                return real_stat(path_self, *args, **kwargs)
+                return real_lstat(path_self, *args, **kwargs)
 
             handler = self._make_handler(log_dir, current)
             with mock.patch.object(Path, "expanduser", lambda p: log_dir / "empty-home"), \
-                 mock.patch.object(Path, "stat", racing_stat):
+                 mock.patch.object(Path, "lstat", racing_lstat):
                 handler._clean_prior_version_logs()
 
             # 11 surviving prior logs -> keep newest 9 (indices 3..11), prune oldest 2 (indices 1..2)
@@ -149,6 +149,32 @@ class TestLoggingHandlerConcurrentCleanup(unittest.TestCase):
             self.assertFalse(created[2].exists())
             for p in created[3:]:
                 self.assertTrue(p.exists())
+
+    def test_clean_prior_version_logs_skips_symlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            log_dir = root / "logs"
+            log_dir.mkdir()
+            current = "BridgePatcher_4.0.0.2017000_2026-12-21_12-00-00-000000.log"
+            (log_dir / current).write_text("active\n")
+
+            for idx in range(10):
+                p = log_dir / f"BridgePatcher_4.0.0.2014000_2026-12-21_11-00-{idx:02d}-000000.log"
+                p.write_text(f"log {idx}\n")
+                os.utime(p, (1_700_000_100 + idx, 1_700_000_100 + idx))
+
+            target = root / "outside.log"
+            target.write_text("keep\n")
+            os.utime(target, (1_600_000_000, 1_600_000_000))
+            symlink = log_dir / "BridgePatcher_4.0.0.2010000_2026-12-21_00-00-00-000000.log"
+            symlink.symlink_to(target)
+
+            handler = self._make_handler(log_dir, current)
+            with mock.patch.object(Path, "expanduser", lambda p: log_dir / "empty-home"):
+                handler._clean_prior_version_logs()
+
+            self.assertTrue(symlink.is_symlink())
+            self.assertTrue(target.exists())
 
     def test_clean_prior_version_logs_ignores_missing_on_unlink(self):
         with tempfile.TemporaryDirectory() as tmp:
